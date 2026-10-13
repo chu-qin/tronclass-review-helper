@@ -1,0 +1,16 @@
+node_modules/
+dist/
+work/
+.env
+.env.*
+*.log
+*.pdf
+*.ppt
+*.pptx
+*.doc
+*.docx
+*.crx
+*.pem
+*.key
+.DS_Store
+Thumbs.db

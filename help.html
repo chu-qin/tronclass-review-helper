@@ -1,0 +1,11 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>畅课复习下载助手 · 使用说明</title><link rel="stylesheet" href="help.css"></head><body><main>
+<h1>畅课复习下载助手</h1><p class="lead">打开课件 → 点击插件 → 下载到本地</p><p>本项目用于学习交流和个人复习，适用于你有权访问的课程资料。</p>
+<h2>第一次安装</h2><ol><li>将插件 ZIP 解压到一个长期保留的文件夹。</li><li>在 Chrome 地址栏输入 <code>chrome://extensions</code>，打开右上角“开发者模式”。</li><li>点击“加载已解压的扩展程序”，选择包含 <code>manifest.json</code> 的插件文件夹。</li><li>点击浏览器工具栏的拼图图标，把“畅课复习下载助手”固定到工具栏。</li></ol>
+<h2>日常使用</h2><ol><li>登录学校畅课平台，进入具体课件的详情页。课程首页或章节总列表不适用。</li><li>点击插件图标，插件会自动识别当前课件附件。</li><li>点击附件旁的“下载课件”。默认弹出保存窗口，可选择自己的课程资料文件夹。</li><li>插件显示“已下载完成”后，可以点击“打开文件夹”。也可按 <code>Ctrl + J</code> 查看 Chrome 下载列表。</li></ol>
+<h2>文件格式</h2><p>附件行先显示页面上标注的原文件格式。点击下载后，插件获取平台当前提供的地址，按地址或下载响应的实际格式保存。原名是 PPT，但平台只返回 PDF 时，保存的是 PDF，不会恢复动画，也不会转换为可编辑的 PPT。</p>
+<h2>无法下载时</h2><ul><li><strong>登录失效：</strong>重新登录课程网站，刷新课件页，再打开插件。</li><li><strong>页面已切换：</strong>关闭插件，进入需要的课件，再点击插件；也可使用“重新识别”。</li><li><strong>平台拒绝访问 / 地址为空：</strong>联系老师检查权限或重新上传。插件不会修改课程权限。</li><li><strong>下载中断：</strong>检查网络，重新点击下载获取新地址。之前的临时地址可能过期。</li><li><strong>关闭弹窗：</strong>已提交到 Chrome 的下载会继续。再次打开插件可查看本次浏览器会话中的下载记录。</li><li><strong>页面或版本不兼容：</strong>第一版面向畅课的文档课件详情页，其他 LMS、视频、付费文库以及整门课批量抓取不在此版本范围。</li></ul>
+<h2>数据与权限</h2><p>点击插件时，<code>activeTab</code> 和 <code>scripting</code> 临时用于当前课件页；<code>downloads</code> 用于保存和显示下载状态；<code>storage</code> 仅保存“选择保存位置”偏好和当前会话的下载编号。插件没有常驻网站权限，不读取或导出 Cookie，不包含统计服务，不向额外服务器上传数据。</p>
+<p>插件不保存临时签名下载地址；每次下载都会重新请求平台。网站照常使用浏览器的登录状态。如果学校更改接口，可能需要更新插件。</p>
+<h2>版本与验证范围</h2><p>版本 1.0.1，Chrome 120 及以上。文档课件接口结构经过实际页面核对，逻辑有自动测试覆盖。真实登录课程中的完整插件点击流程仍需安装后验证；平台升级后可能需要适配。</p>
+<p class="foot">接口参考：<a href="https://github.com/BobLiu0518/TronClass-Resource-Download" target="_blank" rel="noopener">TronClass-Resource-Download</a>。浏览器接口参考：<a href="https://developer.chrome.com/docs/extensions/develop/concepts/activeTab" target="_blank" rel="noopener">Chrome 扩展官方文档</a>。</p>
+</main></body></html>

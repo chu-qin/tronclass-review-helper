@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "畅课复习下载助手",
+  "version": "1.0.1",
+  "description": "在畅课课件详情页识别附件，获取平台当前提供的文件并保存，自动区分 PDF 与原始文档。",
+  "minimum_chrome_version": "120",
+  "permissions": ["activeTab", "scripting", "downloads", "storage"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": {
+    "default_title": "识别当前课件",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+  },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

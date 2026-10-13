@@ -1,0 +1,14 @@
+{
+  "name": "tronclass-review-helper",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Click-to-download study materials on authorized TronClass activity pages.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test tests/test.mjs tests/background.test.mjs",
+    "check": "node scripts/check.mjs",
+    "build": "node scripts/build.mjs"
+  }
+}
