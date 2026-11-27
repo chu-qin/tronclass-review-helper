@@ -5,7 +5,7 @@ import { pageTask } from "../page-task.js";
 import { videoFileResponse } from "../core.js";
 
 const here = "https://course.example/course/42/content#/";
-const activity = { id: 11, course_id: 42, module_id: 1, type: "material", title: "示例章节", published: true, is_started: true,
+const activity = { id: 11, course_id: 42, module_id: 1, type: "material", title: "示例章节", published: true, is_started: true, is_closed: false,
   uploads: [{ reference_id: 7, name: "讲义.ppt", type: "document", allow_download: true }] };
 const lesson = { ...activity, id: 12, type: "lesson", data: { allow_download: true, download_setting: "ALLOWALL" },
   video_suite: { videos: [{ camera_type: "INSTRUCTOR", file_url: "https://media.example/teacher.mp4" }, { camera_type: "ENCODER", file_url: "https://media.example/slides.mp4" }] } };
@@ -61,4 +61,25 @@ test("响应类型检查拒绝播放清单、网页、未知预览内容", () =>
   for (const mime of ["application/vnd.apple.mpegurl", "text/html", "audio/mpeg", "application/octet-stream"]) assert.equal(videoFileResponse({ ...file, mime }), false);
   assert.equal(videoFileResponse({ ...file, filename: "suggested.mp4", mime: "application/octet-stream" }), false);
   assert.equal(videoFileResponse({ ...file, mime: "video/mp4" }), true);
+});
+
+test("真实响应结构：录播详情省略起止状态，下载时从所选目录页复核", async () => {
+  const { is_started, is_closed, ...detail } = lesson;
+  const request = { action: "batchResolve", activityId: String(lesson.id), kind: "lesson", catalogPage: 2 };
+  for (const [listed, allowed] of [[lesson, true], [{ ...lesson, is_started: false }, false],
+    [{ ...lesson, is_closed: true }, false], [{ ...lesson, published: false }, false],
+    [{ ...lesson, course_id: 99 }, false], [{ ...lesson, data: { allow_download: false } }, false], [null, false]]) {
+    const fixture = site(url => url.pathname.endsWith("coursewares") ? { page: 2, activities: listed ? [listed] : [] } : detail);
+    const response = await fixture.run(request);
+    assert.equal(response.ok, allowed);
+    assert.equal(fixture.calls[1].searchParams.get("page"), "2");
+    assert.equal(JSON.parse(fixture.calls[1].searchParams.get("conditions")).category, "lesson");
+    if (allowed) assert.equal(response.url, lesson.video_suite.videos[1].file_url);
+    else assert.equal(response.url, undefined);
+  }
+  for (const override of [{ is_started: false }, { is_closed: true }, { published: false }, { data: { allow_download: false } }]) {
+    const fixture = site(() => ({ ...detail, ...override }));
+    assert.equal((await fixture.run(request)).ok, false);
+    assert.equal(fixture.calls.length, 1);
+  }
 });

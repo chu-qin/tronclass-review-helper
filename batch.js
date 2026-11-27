@@ -121,7 +121,7 @@ async function start() {
       const status = value => { states.set(row.key, value); label.textContent = value; };
       try {
         status("正在获取下载地址…");
-        const result = await send({ type: "BATCH_FILE", activityId: row.activityId, referenceId: row.referenceId, kind: row.kind, camera });
+        const result = await send({ type: "BATCH_FILE", activityId: row.activityId, referenceId: row.referenceId, catalogPage: row.catalogPage, kind: row.kind, camera });
         await waitForFile(result.id, status);
         completed++;
         selected.delete(row.key);

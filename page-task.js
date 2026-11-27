@@ -44,18 +44,21 @@ export async function pageTask(request) {
     const canRecord = a => a.type === "lesson" && a.data?.allow_download === true && a.data.download_setting === "ALLOWALL";
     const active = a => String(a.course_id) === courseId && a.published === true && a.is_closed !== true && a.is_started === true;
     const canUpload = (a, u) => u.allow_download === true && a.data?.allow_download !== false;
-    if (request.action === "catalog") {
-      const recordings = request.kind === "lesson";
+    const catalogPage = async (recordings, page) => {
       const conditions = { category: recordings ? "lesson" : null, itemsSortBy: { predicate: "chapter", reverse: false } };
       if (!recordings) conditions.ignore_activity_types = ["lesson"];
+      const query = new URLSearchParams({ conditions: JSON.stringify(conditions), page: String(page), page_size: "20" });
+      return getJson(`/api/course/${courseId}/coursewares?${query}`);
+    };
+    if (request.action === "catalog") {
+      const recordings = request.kind === "lesson";
       const chapters = await getJson(`/api/courses/${courseId}/modules`);
       const labels = new Map((chapters.modules || []).filter(m => !m.is_hidden).map(m => [String(m.id), m.name]));
       const hidden = new Set((chapters.modules || []).filter(m => m.is_hidden).map(m => String(m.id)));
       const rows = new Map();
       let pages = 1;
       for (let page = 1; page <= pages; page++) {
-        const query = new URLSearchParams({ conditions: JSON.stringify(conditions), page: String(page), page_size: "20" });
-        const result = await getJson(`/api/course/${courseId}/coursewares?${query}`);
+        const result = await catalogPage(recordings, page);
         if (!Array.isArray(result.activities) || Number(result.page) !== page || !Number.isSafeInteger(result.pages) || result.pages < 0 ||
             (page > 1 && pages !== result.pages) || (result.pages > page && !result.activities.length)) {
           throw new Error("课程目录分页发生变化或格式不兼容，请重新读取。");
@@ -65,7 +68,7 @@ export async function pageTask(request) {
           if (!active(a) || hidden.has(String(a.module_id)) || !/^\d+$/.test(String(a.id))) continue;
           const base = { activityId: String(a.id), chapter: labels.get(String(a.module_id)) || "课程资源", title: a.title };
           if (recordings && a.type === "lesson") {
-            rows.set(`lesson:${a.id}`, { ...base, key: `lesson:${a.id}`, name: a.title, kind: "lesson", supported: canRecord(a) });
+            rows.set(`lesson:${a.id}`, { ...base, key: `lesson:${a.id}`, catalogPage: page, name: a.title, kind: "lesson", supported: canRecord(a) });
           } else if (!recordings && ["material", "online_video"].includes(a.type)) {
             for (const u of a.uploads || []) {
               if (u.deleted || !/^\d+$/.test(String(u.reference_id))) continue;
@@ -82,9 +85,19 @@ export async function pageTask(request) {
     if (request.action === "batchResolve") {
       if (!/^\d+$/.test(request.activityId)) throw new Error("无效的活动编号。");
       const a = await getJson(`/api/activities/${request.activityId}`);
-      if (String(a.id) !== request.activityId || !active(a)) throw new Error("活动已变更或当前不可下载。");
+      if (String(a.id) !== request.activityId || String(a.course_id) !== courseId) throw new Error("课节或课程已变更，请刷新目录。");
       if (request.kind === "lesson") {
         if (!canRecord(a)) throw new Error("此节录播未开放下载。");
+        if (a.published !== true || a.is_closed === true || a.is_started === false) throw new Error("此节录播尚未开放或已关闭。");
+        // Some lesson details omit scheduling flags. Check the same student catalog page again at download time.
+        if (typeof a.is_started !== "boolean" || typeof a.is_closed !== "boolean") {
+          const page = request.catalogPage;
+          if (!Number.isSafeInteger(page) || page < 1) throw new Error("请刷新录播目录后重新选择课节。");
+          const result = await catalogPage(true, page);
+          const listed = Array.isArray(result.activities) && result.activities.find(row => String(row.id) === request.activityId);
+          if (Number(result.page) !== page || !listed) throw new Error("课节已移出原目录页，请刷新后重试。");
+          if (!active(listed) || listed.is_closed !== false || !canRecord(listed)) throw new Error("课程目录显示此节未开放下载或已关闭。");
+        }
         const videos = a.video_suite?.videos || [];
         const camera = request.camera || "auto";
         const v = camera === "auto" ? videos.find(v => v.camera_type === "ENCODER") || videos.find(v => v.camera_type === "INSTRUCTOR") || videos[0]
@@ -95,6 +108,7 @@ export async function pageTask(request) {
         const label = { ENCODER: "课件画面", INSTRUCTOR: "教师画面", STUDENTS: "学生画面" }[v.camera_type] || "录播";
         return { ok: true, ...context, resource: { id: `lesson:${a.id}`, name: `${a.title} - ${label}.mp4` }, url: url.href, video: true };
       }
+      if (!active(a)) throw new Error("活动已变更或当前不可下载。");
       const u = a.uploads?.find(u => !u.deleted && String(u.reference_id) === request.referenceId);
       if (!["material", "online_video"].includes(a.type) || !u || !/^\d+$/.test(request.referenceId) || !canUpload(a, u)) throw new Error("附件已移除或未开放下载。");
       if (u.type !== "video" && !/\.(pptx?|pdf)$/i.test(u.name)) throw new Error("附件类型已更改。");

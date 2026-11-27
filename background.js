@@ -17,7 +17,7 @@ export async function handleRequest(message) {
   if (message.type === "DOWNLOAD" || message.type === "BATCH_FILE") {
     const batch = message.type === "BATCH_FILE";
     const result = await runPage(message.tabId, { action: batch ? "batchResolve" : "resolve", pageUrl: message.pageUrl,
-      referenceId: message.referenceId, activityId: message.activityId, kind: message.kind, camera: message.camera });
+      referenceId: message.referenceId, activityId: message.activityId, catalogPage: message.catalogPage, kind: message.kind, camera: message.camera });
     const info = fileInfo(result.resource.name, result.url);
     const folder = batch ? safeName(result.title.replace(/\s*[-–|]\s*畅课\s*$/, "")).slice(0, 60).trimEnd() : "";
     const relativeName = folder ? `${folder}/${info.filename}` : info.filename;
