@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const manifest = JSON.parse(await readFile(path.join(root, "manifest.json"), "utf8"));
-const runtime = ["manifest.json", "background.js", "core.js", "page-task.js", "popup.html", "popup.css", "popup.js", "help.html", "help.css", "LICENSE", "NOTICE.md", ...new Set(Object.values(manifest.icons))];
+const runtime = ["manifest.json", "batch.html", "batch.js", "batch.css", "background.js", "core.js", "page-task.js", "popup.html", "popup.css", "popup.js", "help.html", "help.css", "LICENSE", "NOTICE.md", ...new Set(Object.values(manifest.icons))];
 const crcTable = Array.from({ length: 256 }, (_, index) => {
   let value = index;
   for (let bit = 0; bit < 8; bit++) value = (value & 1) ? 0xedb88320 ^ (value >>> 1) : value >>> 1;

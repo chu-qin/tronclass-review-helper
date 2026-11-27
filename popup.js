@@ -33,7 +33,7 @@ function render(resources) {
     copy.append(make("p", "file-name", resource.name), make("p", "file-meta", ext ? `${ext} · 页面标注的原文件格式` : "文档附件"));
     top.append(icon, copy);
     const bottom = make("div", "resource-bottom");
-    const status = make("span", "file-status", resource.supported ? "点击下载时获取最新文件地址" : "此附件类型暂不支持");
+    const status = make("span", "file-status", resource.supported ? "点击下载时获取最新文件地址" : "未开放下载或类型暂不支持");
     const download = make("button", "primary", "下载课件");
     download.type = "button";
     download.disabled = !resource.supported;
@@ -111,6 +111,9 @@ async function scan() {
   notice("正在使用当前页面的登录状态读取附件…");
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const batch = document.getElementById("batch");
+    batch.disabled = !tab?.url || !/^https:\/\/[^/]+\/course\/\d+\/(?:index|content|courseware|lesson|learning-activity)(?:[/?#]|$)/.test(tab.url);
+    batch.onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL(`batch.html#${tab.id}`) });
     const result = await send({ type: "SCAN", tabId: tab?.id });
     if (version !== scanVersion) return;
     context = { tabId: tab.id, pageUrl: result.pageUrl };
@@ -118,7 +121,7 @@ async function scan() {
     elements["page-host"].textContent = result.host;
     elements.count.textContent = `已识别 ${result.resources.length} 个附件`;
     render(result.resources);
-    notice(result.resources.length ? "请选择需要保存的课件。平台返回 PDF 时会保留 PDF 格式。" : "此课件暂无可识别附件；请确认已打开参考文件详情页。", result.resources.length ? "success" : "");
+    notice(result.resources.length ? "请选择需要保存的课件。" : "点击上方按钮可跨章节勾选课件或录播。", "success");
     await updateStatus();
   } catch (error) {
     if (version !== scanVersion) return;

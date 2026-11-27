@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>课程批量下载</title><link rel="stylesheet" href="batch.css"></head>
+<body><main>
+<header><p id="course">正在读取当前课程</p><h1>批量下载</h1></header>
+<div class="tools"><label>资源类型 <select id="kind"><option value="slides">PPT 与 PDF</option><option value="lesson">课堂录播</option><option value="video">章节视频</option></select></label>
+<label id="camera-label" hidden>录播机位 <select id="camera"><option value="auto">主画面（优先课件画面）</option><option value="ENCODER">课件画面</option><option value="INSTRUCTOR">教师画面</option><option value="STUDENTS">学生画面</option></select></label>
+<button id="refresh">刷新目录</button></div>
+<p id="notice" role="status"></p>
+<div class="actions"><label><input id="all" type="checkbox"> 全选当前类型</label><button id="start" disabled>下载已选文件</button><button id="stop" hidden>停止后续下载</button></div>
+<p id="progress" role="status"></p><section id="list" aria-label="课程资源"></section>
+<footer>文件保存到 Chrome 默认下载目录下的课程文件夹。请保留课程标签页和此页面，直到队列结束。</footer>
+</main><script type="module" src="batch.js"></script></body></html>

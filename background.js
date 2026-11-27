@@ -1,5 +1,7 @@
 import { pageTask } from "./page-task.js";
-import { fileInfo } from "./core.js";
+import { fileInfo, safeName, videoFileResponse } from "./core.js";
+
+const starting = new Map();
 
 async function runPage(tabId, request) {
   if (!Number.isInteger(tabId)) throw new Error("没有找到当前标签页，请重新打开插件。");
@@ -11,16 +13,23 @@ async function runPage(tabId, request) {
 
 export async function handleRequest(message) {
   if (message.type === "SCAN") return runPage(message.tabId, { action: "scan" });
-  if (message.type === "DOWNLOAD") {
-    const result = await runPage(message.tabId, { action: "resolve", pageUrl: message.pageUrl, referenceId: message.referenceId });
+  if (message.type === "CATALOG") return runPage(message.tabId, { action: "catalog", pageUrl: message.pageUrl, kind: message.kind });
+  if (message.type === "DOWNLOAD" || message.type === "BATCH_FILE") {
+    const batch = message.type === "BATCH_FILE";
+    const result = await runPage(message.tabId, { action: batch ? "batchResolve" : "resolve", pageUrl: message.pageUrl,
+      referenceId: message.referenceId, activityId: message.activityId, kind: message.kind, camera: message.camera });
     const info = fileInfo(result.resource.name, result.url);
-    const id = await chrome.downloads.download({ url: result.url, filename: info.filename, saveAs: message.saveAs !== false, conflictAction: "uniquify" });
-    // Do not persist signed URLs, cookies or course content.
-    await chrome.storage.session.set({ [`download:${id}`]: {
-      id, referenceId: result.resource.id, pageUrl: result.pageUrl, name: result.resource.name,
-      filename: info.filename, extension: info.extension, converted: info.converted, startedAt: Date.now()
-    } });
-    return { ok: true, id, ...info };
+    const folder = batch ? safeName(result.title.replace(/\s*[-–|]\s*畅课\s*$/, "")).slice(0, 60).trimEnd() : "";
+    const relativeName = folder ? `${folder}/${info.filename}` : info.filename;
+    const record = { referenceId: result.resource.id, pageUrl: result.pageUrl, name: result.resource.name,
+      filename: info.filename, folder, video: Boolean(result.video), extension: info.extension, converted: info.converted, startedAt: Date.now() };
+    if (starting.has(result.url)) throw new Error("该文件正在提交，请稍候。");
+    starting.set(result.url, record);
+    try {
+      const id = await chrome.downloads.download({ url: result.url, filename: relativeName, saveAs: batch ? false : message.saveAs !== false, conflictAction: "uniquify" });
+      await chrome.storage.session.set({ [`download:${id}`]: { ...record, id } });
+      return { ok: true, id, ...info };
+    } finally { starting.delete(result.url); }
   }
   if (message.type === "STATUS") {
     const saved = await chrome.storage.session.get(null);
@@ -45,21 +54,29 @@ export async function handleRequest(message) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("popup.html")) return false;
+  const source = sender.url?.split("#")[0];
+  if (sender.id !== chrome.runtime.id || !["popup.html", "batch.html"].some(path => source === chrome.runtime.getURL(path))) return false;
   handleRequest(message).then(sendResponse).catch((error) => sendResponse({ ok: false, error: error.message || "操作失败，请重试。" }));
   return true;
 });
 
 chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   if (item.byExtensionId !== chrome.runtime.id) return;
-  try {
-    const info = fileInfo(item.filename.split(/[\\/]/).pop(), item.finalUrl || item.url, item.mime);
-    suggest({ filename: info.filename, conflictAction: "uniquify" });
-  } catch (error) {
-    suggest();
-    chrome.storage.session.set({ [`error:${item.id}`]: error.message }).catch(() => {});
-    chrome.downloads.cancel(item.id).catch(() => {});
-  }
+  const pending = starting.get(item.url);
+  const determine = async () => {
+    const key = `download:${item.id}`;
+    const record = pending || (await chrome.storage.session.get(key))[key];
+    if (record?.video && !videoFileResponse(item)) throw new Error("平台返回的内容不是可保存的视频文件。");
+    const info = fileInfo(record?.name || item.filename.split(/[\\/]/).pop(), item.finalUrl || item.url, item.mime);
+    suggest({ filename: record?.folder ? `${record.folder}/${info.filename}` : info.filename, conflictAction: "uniquify" });
+  };
+  determine().catch(async error => {
+    try {
+      await chrome.storage.session.set({ [`error:${item.id}`]: error.message });
+      await chrome.downloads.cancel(item.id);
+    } finally { suggest(); }
+  }).catch(() => {});
+  return true;
 });
 
 chrome.downloads.onChanged.addListener((delta) => {

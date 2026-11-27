@@ -7,7 +7,7 @@ import { pageTask } from "../page-task.js";
 
 const pageUrl = "https://course.example.edu/course/42/learning-activity#/1001";
 const fileUrl = "https://files.example.edu/tcmedia/lms-media/outbound/example.pdf?X-Amz-Signature=test";
-const references = { references: [{ id: 2001, name: "示例章节.ppt", type: "document", upload: { id: 3001 } }] };
+const references = { references: [{ id: 2001, name: "示例章节.ppt", type: "document", allow_download: true, upload: { id: 3001 } }] };
 
 function fixture({ url = pageUrl, list = references, resolved = { status: "ready", url: fileUrl }, handler, anchors = [], legacy = false } = {}) {
   const calls = [];
@@ -85,12 +85,14 @@ test("页面显示正常下载入口且允许下载时，优先使用该入口",
   assert.equal(result.url, direct);
   assert.equal(page.calls.length, 1);
 });
-test("隐藏入口或不允许下载时，仅请求平台文件地址，不强制下载原件", async () => {
+test("显式拒绝下载时停止；已授权但缺少按钮时使用平台文件地址", async () => {
   const direct = "https://course.example.edu/api/uploads/reference/2001/blob";
   for (const [allow, rects] of [[false, [1]], [true, []]]) {
     const page = fixture({ list: { references: [{ ...references.references[0], allow_download: allow }] }, anchors: [{ href: direct, getClientRects: () => rects }] });
-    assert.equal((await page.run({ action: "resolve", pageUrl, referenceId: "2001" })).url, fileUrl);
-    assert.equal(page.calls.length, 2);
+    const result = await page.run({ action: "resolve", pageUrl, referenceId: "2001" });
+    assert.equal(result.ok, allow);
+    assert.equal(result.url, allow ? fileUrl : undefined);
+    assert.equal(page.calls.length, allow ? 2 : 1);
   }
 });
 test("去重、忽略已删除附件、视频显示为不支持", async () => {

@@ -3,11 +3,11 @@ export async function pageTask(request) {
   try {
     const initialUrl = location.href;
     const current = new URL(initialUrl);
-    if (current.protocol !== "https:" || !/^\/course\/\d+\/learning-activity(?:\/full-screen)?\/?$/.test(current.pathname)) {
-      throw new Error("请先打开畅课的具体课件详情页，再点击插件。");
-    }
-    const activityId = current.hash.match(/^#\/(\d+)(?:[?\/]|$)/)?.[1];
-    if (!activityId) throw new Error("没有识别到课件编号，请进入具体课件后重试。");
+    const route = current.pathname.match(/^\/course\/(\d+)\/(index|content|courseware|lesson|learning-activity(?:\/full-screen)?)\/?$/);
+    if (current.protocol !== "https:" || !route) throw new Error("请先打开课程的章节、课件、录播教材或活动详情页。");
+    const courseId = route[1];
+    const activityId = route[2].startsWith("learning-activity") ? current.hash.match(/^#\/(\d+)(?:[?\/]|$)/)?.[1] : null;
+    const context = { pageUrl: initialUrl, courseId, activityId, host: current.host, title: document.title || "当前课程" };
     if (request.pageUrl && request.pageUrl !== initialUrl) throw new Error("页面已切换，请重新识别当前课件。");
     const assertCurrent = () => {
       if (location.href !== initialUrl) throw new Error("页面已切换，请重新识别当前课件。");
@@ -41,6 +41,69 @@ export async function pageTask(request) {
         throw error;
       } finally { clearTimeout(timer); }
     };
+    const canRecord = a => a.type === "lesson" && a.data?.allow_download === true && a.data.download_setting === "ALLOWALL";
+    const active = a => String(a.course_id) === courseId && a.published === true && a.is_closed !== true && a.is_started === true;
+    const canUpload = (a, u) => u.allow_download === true && a.data?.allow_download !== false;
+    if (request.action === "catalog") {
+      const recordings = request.kind === "lesson";
+      const conditions = { category: recordings ? "lesson" : null, itemsSortBy: { predicate: "chapter", reverse: false } };
+      if (!recordings) conditions.ignore_activity_types = ["lesson"];
+      const chapters = await getJson(`/api/courses/${courseId}/modules`);
+      const labels = new Map((chapters.modules || []).filter(m => !m.is_hidden).map(m => [String(m.id), m.name]));
+      const hidden = new Set((chapters.modules || []).filter(m => m.is_hidden).map(m => String(m.id)));
+      const rows = new Map();
+      let pages = 1;
+      for (let page = 1; page <= pages; page++) {
+        const query = new URLSearchParams({ conditions: JSON.stringify(conditions), page: String(page), page_size: "20" });
+        const result = await getJson(`/api/course/${courseId}/coursewares?${query}`);
+        if (!Array.isArray(result.activities) || Number(result.page) !== page || !Number.isSafeInteger(result.pages) || result.pages < 0 ||
+            (page > 1 && pages !== result.pages) || (result.pages > page && !result.activities.length)) {
+          throw new Error("课程目录分页发生变化或格式不兼容，请重新读取。");
+        }
+        pages = result.pages;
+        for (const a of result.activities) {
+          if (!active(a) || hidden.has(String(a.module_id)) || !/^\d+$/.test(String(a.id))) continue;
+          const base = { activityId: String(a.id), chapter: labels.get(String(a.module_id)) || "课程资源", title: a.title };
+          if (recordings && a.type === "lesson") {
+            rows.set(`lesson:${a.id}`, { ...base, key: `lesson:${a.id}`, name: a.title, kind: "lesson", supported: canRecord(a) });
+          } else if (!recordings && ["material", "online_video"].includes(a.type)) {
+            for (const u of a.uploads || []) {
+              if (u.deleted || !/^\d+$/.test(String(u.reference_id))) continue;
+              const video = u.type === "video";
+              if (!video && !/\.(pptx?|pdf)$/i.test(u.name)) continue;
+              const key = `${a.id}:${u.reference_id}`;
+              rows.set(key, { ...base, key, referenceId: String(u.reference_id), name: u.name, kind: video ? "video" : "slides", supported: canUpload(a, u) });
+            }
+          }
+        }
+      }
+      return { ok: true, ...context, rows: [...rows.values()] };
+    }
+    if (request.action === "batchResolve") {
+      if (!/^\d+$/.test(request.activityId)) throw new Error("无效的活动编号。");
+      const a = await getJson(`/api/activities/${request.activityId}`);
+      if (String(a.id) !== request.activityId || !active(a)) throw new Error("活动已变更或当前不可下载。");
+      if (request.kind === "lesson") {
+        if (!canRecord(a)) throw new Error("此节录播未开放下载。");
+        const videos = a.video_suite?.videos || [];
+        const camera = request.camera || "auto";
+        const v = camera === "auto" ? videos.find(v => v.camera_type === "ENCODER") || videos.find(v => v.camera_type === "INSTRUCTOR") || videos[0]
+          : videos.find(v => v.camera_type === camera);
+        if (!v?.file_url) throw new Error("此节没有所选机位的文件。");
+        const url = new URL(v.file_url);
+        if (url.protocol !== "https:" || url.username || url.password || /\.(m3u8|mpd)$/i.test(url.pathname)) throw new Error("平台未提供可保存的视频文件。");
+        const label = { ENCODER: "课件画面", INSTRUCTOR: "教师画面", STUDENTS: "学生画面" }[v.camera_type] || "录播";
+        return { ok: true, ...context, resource: { id: `lesson:${a.id}`, name: `${a.title} - ${label}.mp4` }, url: url.href, video: true };
+      }
+      const u = a.uploads?.find(u => !u.deleted && String(u.reference_id) === request.referenceId);
+      if (!["material", "online_video"].includes(a.type) || !u || !/^\d+$/.test(request.referenceId) || !canUpload(a, u)) throw new Error("附件已移除或未开放下载。");
+      if (u.type !== "video" && !/\.(pptx?|pdf)$/i.test(u.name)) throw new Error("附件类型已更改。");
+      return { ok: true, ...context, resource: { id: request.referenceId, name: u.name }, url: new URL(`/api/uploads/reference/${u.reference_id}/blob`, current.origin).href, video: u.type === "video" };
+    }
+    if (!activityId) {
+      if (request.action === "scan") return { ok: true, ...context, resources: [] };
+      throw new Error("请进入课件详情页。");
+    }
     const activity = await getJson(`/api/activities/${activityId}`);
     // Use the same activity response as the course page. Older deployments may expose references separately.
     const data = Array.isArray(activity.uploads) ? { references: activity.uploads, uploads: true }
@@ -61,14 +124,14 @@ export async function pageTask(request) {
       const type = String(reference.type || reference.upload?.type || "document");
       const normalUrl = new URL(`/api/uploads/reference/${id}/blob`, current.origin).href;
       const directUrl = reference.allow_download === true && normalLinks.has(normalUrl) ? normalUrl : null;
-      resources.push({ id, name, type, supported: ["document", "slide"].includes(type), directUrl });
+      resources.push({ id, name, type, supported: ["document", "slide"].includes(type) && canUpload(activity, reference), directUrl });
     }
-    const context = { pageUrl: initialUrl, activityId, host: current.host, title: document.title || "当前课件" };
+    // Course identity was captured before the first request.
     if (request.action === "scan") return { ok: true, ...context, resources };
     if (request.action !== "resolve") throw new Error("不支持的操作。");
     const resource = resources.find((entry) => entry.id === String(request.referenceId));
     if (!resource) throw new Error("附件已发生变化，请重新识别课件。");
-    if (!resource.supported) throw new Error("当前版本支持文档课件；此附件类型暂不支持。");
+    if (!resource.supported) throw new Error("此附件未开放下载或类型暂不支持。");
     if (resource.directUrl) return { ok: true, ...context, resource, url: resource.directUrl };
     const result = await getJson(`/api/uploads/reference/document/${resource.id}/url`);
     if (!result.url) {

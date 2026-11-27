@@ -47,11 +47,9 @@ test("重新打开弹窗可按页面查询本插件下载，不混入其他扩�
   items.get(7).byExtensionId = "test-extension";
 });
 test("MIME 修正后缀；网页响应取消下载且保留具体错误", async () => {
-  let suggestion;
-  listeners.filename({ id: 7, byExtensionId: "test-extension", filename: "C:\\Downloads\\第2章.ppt", url: "https://files.example/file", mime: "application/pdf" }, (value) => { suggestion = value; });
+  const suggestion = await new Promise(resolve => listeners.filename({ id: 7, byExtensionId: "test-extension", filename: "第2章.ppt", url: "https://files.example/file", mime: "application/pdf" }, resolve));
   assert.equal(suggestion.filename, "第2章.pdf");
-  listeners.filename({ id: 8, byExtensionId: "test-extension", filename: "chapter.ppt", url: "https://files.example/login", mime: "text/html" }, () => {});
-  await Promise.resolve();
+  await new Promise(resolve => listeners.filename({ id: 8, byExtensionId: "test-extension", filename: "chapter.ppt", url: "https://files.example/login", mime: "text/html" }, resolve));
   assert.equal(listeners.cancelled, 8);
   assert.match(session["error:8"], /网页/);
 });

@@ -2,10 +2,11 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>畅课复习下载助手</title><link rel="stylesheet" href="popup.css"></head>
 <body>
-  <header><div class="brand-icon" aria-hidden="true">↓</div><div><h1>畅课复习下载助手</h1><p>把当前课件留到本地复习</p></div><span class="version">1.0.1</span></header>
+  <header><div class="brand-icon" aria-hidden="true">↓</div><div><h1>畅课复习下载助手</h1><p>把当前课件留到本地复习</p></div><span class="version">1.1.0</span></header>
   <main>
     <section class="page-info"><span class="eyebrow">当前页面</span><h2 id="page-title">正在识别课件…</h2><p id="page-host">打开具体课件后点击插件</p></section>
     <div class="toolbar"><span id="count">正在读取附件</span><button id="refresh" class="secondary" type="button">重新识别</button></div>
+    <button id="batch" class="primary" type="button" disabled>选择整门课的课件与录播</button>
     <p id="notice" class="notice" role="status" aria-live="polite">正在使用当前页面的登录状态读取附件…</p>
     <section id="resources" aria-label="课件附件"></section>
     <label class="save-choice"><input id="save-as" type="checkbox" checked><span>下载时选择保存位置<small>可选择桌面的课程文件夹</small></span></label>
