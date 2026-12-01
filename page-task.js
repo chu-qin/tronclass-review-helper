@@ -68,7 +68,11 @@ export async function pageTask(request) {
           if (!active(a) || hidden.has(String(a.module_id)) || !/^\d+$/.test(String(a.id))) continue;
           const base = { activityId: String(a.id), chapter: labels.get(String(a.module_id)) || "课程资源", title: a.title };
           if (recordings && a.type === "lesson") {
-            rows.set(`lesson:${a.id}`, { ...base, key: `lesson:${a.id}`, catalogPage: page, name: a.title, kind: "lesson", supported: canRecord(a) });
+            const classId = a.class_id ?? a.data?.class_id ?? a.teaching_class_id ?? a.data?.teaching_class_id;
+            const classes = a.class_ids ?? a.data?.class_ids ?? (classId != null ? [classId] : []);
+            rows.set(`lesson:${a.id}`, { ...base, key: `lesson:${a.id}`, catalogPage: page, name: a.title, kind: "lesson", supported: canRecord(a),
+              courseId, start: a.data?.lesson_start ?? null, end: a.data?.lesson_end ?? null,
+              classes: Array.isArray(classes) ? classes.map(String) : [] });
           } else if (!recordings && ["material", "online_video"].includes(a.type)) {
             for (const u of a.uploads || []) {
               if (u.deleted || !/^\d+$/.test(String(u.reference_id))) continue;
@@ -82,7 +86,7 @@ export async function pageTask(request) {
       }
       return { ok: true, ...context, rows: [...rows.values()] };
     }
-    if (request.action === "batchResolve") {
+    if (request.action === "batchResolve" || request.action === "playback") {
       if (!/^\d+$/.test(request.activityId)) throw new Error("无效的活动编号。");
       const a = await getJson(`/api/activities/${request.activityId}`);
       if (String(a.id) !== request.activityId || String(a.course_id) !== courseId) throw new Error("课节或课程已变更，请刷新目录。");
@@ -99,6 +103,20 @@ export async function pageTask(request) {
           if (!active(listed) || listed.is_closed !== false || !canRecord(listed)) throw new Error("课程目录显示此节未开放下载或已关闭。");
         }
         const videos = a.video_suite?.videos || [];
+        if (request.action === "playback") {
+          const tracks = [];
+          for (const camera of ["ENCODER", "INSTRUCTOR"]) {
+            const video = videos.find(v => v.camera_type === camera && v.file_url);
+            if (!video) continue;
+            let url;
+            try { url = new URL(video.file_url); } catch { continue; }
+            if (url.protocol === "https:" && !url.username && !url.password && !/\.(m3u8|mpd)$/i.test(url.pathname)) {
+              tracks.push({ camera, url: url.href, silent: video.mute === true });
+            }
+          }
+          if (!tracks.length) throw new Error("没有适用于复习播放器的机位，请打开课程原页。");
+          return { ok: true, tracks };
+        }
         const camera = request.camera || "auto";
         const v = camera === "auto" ? videos.find(v => v.camera_type === "ENCODER") || videos.find(v => v.camera_type === "INSTRUCTOR") || videos[0]
           : videos.find(v => v.camera_type === camera);
@@ -138,7 +156,8 @@ export async function pageTask(request) {
       const type = String(reference.type || reference.upload?.type || "document");
       const normalUrl = new URL(`/api/uploads/reference/${id}/blob`, current.origin).href;
       const directUrl = reference.allow_download === true && normalLinks.has(normalUrl) ? normalUrl : null;
-      resources.push({ id, name, type, supported: ["document", "slide"].includes(type) && canUpload(activity, reference), directUrl });
+      const size = Number(reference.size ?? reference.upload?.size);
+      resources.push({ id, name, type, ...(size > 0 && Number.isFinite(size) ? {size} : {}), supported: ["document", "slide"].includes(type) && canUpload(activity, reference), directUrl });
     }
     // Course identity was captured before the first request.
     if (request.action === "scan") return { ok: true, ...context, resources };

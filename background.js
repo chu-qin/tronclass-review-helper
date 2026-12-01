@@ -12,6 +12,8 @@ async function runPage(tabId, request) {
 }
 
 export async function handleRequest(message) {
+  if (message.type === "PLAYBACK") return runPage(message.tabId, { action: "playback", kind: "lesson", pageUrl: message.pageUrl,
+    activityId: message.activityId, catalogPage: message.catalogPage });
   if (message.type === "SCAN") return runPage(message.tabId, { action: "scan" });
   if (message.type === "CATALOG") return runPage(message.tabId, { action: "catalog", pageUrl: message.pageUrl, kind: message.kind });
   if (message.type === "DOWNLOAD" || message.type === "BATCH_FILE") {
@@ -55,7 +57,7 @@ export async function handleRequest(message) {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const source = sender.url?.split("#")[0];
-  if (sender.id !== chrome.runtime.id || !["popup.html", "batch.html"].some(path => source === chrome.runtime.getURL(path))) return false;
+  if (sender.id !== chrome.runtime.id || !["popup.html", "batch.html", "review.html"].some(path => source === chrome.runtime.getURL(path))) return false;
   handleRequest(message).then(sendResponse).catch((error) => sendResponse({ ok: false, error: error.message || "操作失败，请重试。" }));
   return true;
 });

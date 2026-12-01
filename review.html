@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>录播复习室</title><script src="appearance.js"></script><link rel="stylesheet" href="appearance.css"><link rel="stylesheet" href="review.css"></head>
+<body>
+<header class="appbar"><span class="brand-mark" aria-hidden="true"></span><h1>录播复习室</h1><span id="courseName"></span><span class="spacer"></span><button data-open="importPanel">打开本地视频</button><div class="appearance"></div></header>
+<main>
+<section class="desk" aria-label="观看区">
+  <div id="player">
+    <div class="stage"><div id="screen" data-layout="inset"></div>
+      <div id="idle"><span class="idle-icon" aria-hidden="true">▷</span><strong>选择课节开始观看</strong><span>从选集进入，或打开本地视频</span></div>
+      <div id="insetTools" hidden>
+        <button id="insetSwap" title="交换主次画面"><span id="swapLabel"></span></button>
+        <button id="hideInset" aria-label="隐藏小窗" title="隐藏小窗">×</button>
+      </div>
+      <p id="sync" aria-live="polite"></p>
+    </div>
+    <div class="transport" id="transport">
+      <div class="track"><div id="rail"><i id="bufferFill"></i><i id="playedFill"></i><b id="seam" hidden></b></div><input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="播放进度"></div>
+      <div class="controls"><button id="play" class="cta">播放</button><span class="time"><span id="clock">0:00</span> / <span id="total">—</span></span>
+        <label class="volume" title="音量"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><input id="volume" aria-label="音量" type="range" min="0" max="1" step=".05" value="1"></label><span class="spacer"></span>
+        <select id="rate" aria-label="倍速"><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+        <button id="restoreInset" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg>打开小窗</button>
+        <button class="tool-icon" data-open="settingsPanel" title="播放设置" aria-label="播放设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h5m5 0h6M4 17h9m5 0h2"/><circle cx="11.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button>
+        <button id="full" class="tool-icon" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="expand" d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/><path class="contract" d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/></svg></button><div class="appearance full-theme"></div>
+      </div>
+    </div>
+  </div>
+  <div class="lesson-heading"><div><p id="lessonDate"></p><h2 id="title">选择一节课</h2></div><div class="bar"><button id="showList">选集</button><button id="saveLesson" data-open="savePanel">保存本节</button><button data-open="groupPanel" aria-label="课节与分组设置">更多</button></div></div>
+  <div class="bar" id="chapters"><div id="parts"></div><button id="measure" hidden>显示整节进度</button></div>
+  <div class="info"><p role="status" id="status"></p><small id="buffered"></small><button id="retry" hidden>重试播放</button></div>
+  <div class="bar subnav"><button id="prev">上一节</button><button id="next">下一节</button><span class="spacer"></span><button id="original" disabled>打开课程原页 ↗</button></div>
+</section>
+<aside id="catalogPane"><div class="bar"><h2>选集</h2><span class="spacer"></span><button id="refresh">刷新目录</button><button id="closeList" hidden>关闭</button></div>
+<label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索课名、日期或时段" aria-label="搜索课节"></label><nav id="list" aria-label="选择课节"></nav></aside>
+</main>
+<dialog id="listDrawer" aria-label="选集"></dialog>
+<dialog id="importPanel"><h2>打开本地视频</h2><label class="button">打开复习文件夹<input id="local" type="file" webkitdirectory multiple></label><small>选择包含复习清单和视频的文件夹。</small>
+<details><summary>选择已有 MP4</summary><label>课件画面<input type="file" accept="video/mp4,.mp4" id="slidesFile"></label><label>教师画面<input type="file" accept="video/mp4,.mp4" id="teacherFile"></label><label>声音来源<select id="audio"><option value="ENCODER">课件</option><option value="INSTRUCTOR">教师</option></select></label><p id="importError" role="status"></p><button id="openFiles">开始本地播放</button></details></dialog>
+<dialog id="settingsPanel"><h2>播放设置</h2><label>画面布局<select id="layout"><option value="inset">主画面与小窗</option><option value="pair">并排观看</option><option value="one">单画面</option></select></label><label>小窗位置<select id="corner"><option value="right">右下角</option><option value="left">左下角</option></select></label>
+<button id="swap">交换画面</button><label id="soundOptions" hidden>声音来源<select id="sound"></select></label>
+<label>副画面偏移（秒）<input type="number" id="offset" min="-60" max="60" step="0.1" value="0"></label><label><input id="auto" type="checkbox" checked> 连播下一节</label></dialog>
+<dialog id="savePanel"><h2>保存本节</h2><label>保存机位<select id="camera"><option value="both">课件和教师</option><option value="ENCODER">课件</option><option value="INSTRUCTOR">教师</option></select></label><p id="saveSummary"></p><div class="bar"><button id="prepare" class="cta">准备离线复习</button><button id="cancel" hidden>停止准备</button></div><p id="exportStatus" role="status"></p></dialog>
+<dialog id="groupPanel"><h2>课节与分组</h2><button id="split">拆分本节</button><label>与另一课时合并<select id="partner"></select></label><div class="bar"><button id="combine">合并</button><button id="reset">恢复自动分组</button></div><hr><button id="forget">清除此课程的复习进度</button></dialog>
+<script type="module" src="review.js"></script></body></html>

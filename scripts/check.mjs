@@ -7,7 +7,7 @@ const manifest = JSON.parse(await readFile(path.join(root, "manifest.json"), "ut
 if (manifest.manifest_version !== 3) throw new Error("Expected Manifest V3");
 const allowed = ["activeTab", "scripting", "downloads", "storage"];
 if (JSON.stringify(manifest.permissions) !== JSON.stringify(allowed) || manifest.host_permissions || manifest.content_scripts) throw new Error("Unexpected permissions");
-for (const filename of ["batch.html", "batch.js", "batch.css", "background.js", "popup.html", "popup.css", "popup.js", "page-task.js", "core.js", ...Object.values(manifest.icons)]) {
+for (const filename of ["review.html", "review.js", "review-model.js", "review-link.js", "appearance.js", "appearance.css", "review.css", "batch.html", "batch.js", "batch.css", "background.js", "popup.html", "popup.css", "popup.js", "page-task.js", "core.js", ...Object.values(manifest.icons)]) {
   if (!(await readFile(path.join(root, filename))).length) throw new Error(`Missing runtime asset: ${filename}`);
 }
 async function inspect(dir) {

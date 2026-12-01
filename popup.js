@@ -30,15 +30,16 @@ function render(resources) {
     const ext = extensionOf(resource.name).toUpperCase();
     const icon = make("div", "file-icon", ext || "FILE");
     const copy = make("div", "file-copy");
-    copy.append(make("p", "file-name", resource.name), make("p", "file-meta", ext ? `${ext} · 页面标注的原文件格式` : "文档附件"));
+    const size = resource.size > 0 ? (resource.size / 1048576).toLocaleString("zh-CN",{maximumFractionDigits:2}) + " MB" : "";
+    copy.append(make("p", "file-name", resource.name), make("p", "file-meta", [ext || "文档附件", size].filter(Boolean).join(" · ")));
     top.append(icon, copy);
     const bottom = make("div", "resource-bottom");
-    const status = make("span", "file-status", resource.supported ? "点击下载时获取最新文件地址" : "未开放下载或类型暂不支持");
+    const status = make("span", "file-status", resource.supported ? "" : "未开放下载或类型暂不支持");
     const download = make("button", "primary", "下载课件");
     download.type = "button";
     download.disabled = !resource.supported;
     download.addEventListener("click", () => startDownload(resource));
-    bottom.append(status, download);
+    top.append(download); bottom.append(status);
     row.append(top, bottom);
     elements.resources.append(row);
     rows.set(resource.id, { resource, status, download, icon, bottom });
@@ -58,7 +59,7 @@ async function startDownload(resource) {
     if (context !== captured) return;
     row.status.textContent = "等待保存或正在下载…";
     if (result.confirmed) row.icon.textContent = result.extension.toUpperCase();
-    notice(result.converted ? `平台提供的是 ${result.extension.toUpperCase()} 版本，已按实际格式保存。` : "下载已提交给 Chrome，完成状态将在附件下方显示。", "success");
+    notice(result.converted ? `平台提供的是 ${result.extension.toUpperCase()} 版本，将按实际格式保存。` : "下载已提交给 Chrome，完成状态将在附件下方显示。", "success");
     await updateStatus();
   } catch (error) {
     if (context !== captured) return;
@@ -112,6 +113,7 @@ async function scan() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const batch = document.getElementById("batch");
+    document.getElementById("review").onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL("review.html#" + (tab?.id ?? "")) });
     batch.disabled = !tab?.url || !/^https:\/\/[^/]+\/course\/\d+\/(?:index|content|courseware|lesson|learning-activity)(?:[/?#]|$)/.test(tab.url);
     batch.onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL(`batch.html#${tab.id}`) });
     const result = await send({ type: "SCAN", tabId: tab?.id });
@@ -120,8 +122,9 @@ async function scan() {
     elements["page-title"].textContent = result.title;
     elements["page-host"].textContent = result.host;
     elements.count.textContent = `已识别 ${result.resources.length} 个附件`;
+    document.getElementById("review").classList.toggle("cta", result.resources.length === 0);
     render(result.resources);
-    notice(result.resources.length ? "请选择需要保存的课件。" : "点击上方按钮可跨章节勾选课件或录播。", "success");
+    notice(result.resources.length ? "" : "可进入复习室观看，或按章节批量下载。", "success");
     await updateStatus();
   } catch (error) {
     if (version !== scanVersion) return;

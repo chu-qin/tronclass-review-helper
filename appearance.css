@@ -1,0 +1,58 @@
+:root {
+  color-scheme: light;
+  --page:#fff; --panel:#f7f7f9; --ink:#24242a; --muted:#666670; --line:#dedee4;
+  --chosen:#eff1fa; --accent:#4655a5; --error:#a43639; --stage:#131316;
+  font:15px/1.55 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  color:var(--ink); background:var(--page); font-synthesis:none;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark; --page:#18181b; --panel:#242428; --ink:#eeeef2; --muted:#aaaab5;
+  --line:#3b3b42; --chosen:#2b2d3b; --accent:#aab5fa; --error:#ffa4a3;
+}
+* {box-sizing:border-box}
+body {margin:0;background:var(--page);color:var(--ink)}
+button,select,input,summary {font:inherit}
+button,select,summary,.button {color:inherit;cursor:pointer}
+button,select,.button {
+  background:var(--page);border:1px solid var(--line);border-radius:8px;
+  padding:6px 12px;min-height:34px;font-size:13px;font-weight:550;
+}
+button:enabled:hover,select:hover,.button:hover,summary:hover {background:var(--panel)}
+button:disabled {opacity:.46;cursor:default}
+button.cta,button.primary-action {background:var(--ink);color:var(--page);border-color:var(--ink)}
+button.cta:enabled:hover,button.primary-action:enabled:hover {background:color-mix(in srgb,var(--ink) 86%,var(--page))}
+input {color:inherit;accent-color:var(--accent)}
+input:not([type=checkbox],[type=range],[type=file]) {background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
+a {color:var(--accent);text-underline-offset:3px}
+:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+[hidden] {display:none!important}
+h1,h2,h3,p {margin:0}
+header.appbar {display:flex;align-items:center;gap:12px;min-height:52px;padding:6px clamp(16px,3vw,48px);border-bottom:1px solid var(--line);background:var(--page)}
+.appbar h1,.brand {font-size:16px;letter-spacing:-.03em;font-weight:650}
+.brand-mark {display:inline-block;flex:none;width:28px;height:25px;position:relative;color:var(--ink)}
+.brand-mark::before,.brand-mark::after {content:"";position:absolute;width:19px;height:13px;border:2px solid;border-radius:4px;background:var(--page)}
+.brand-mark::before {left:0;top:2px}.brand-mark::after {left:6px;top:7px}
+.spacer {flex:1;min-width:0}
+.appearance {position:relative;display:inline-flex;flex:none}
+.theme-trigger {width:36px;height:36px;font:24px/1 "Segoe UI Symbol",sans-serif;padding:0}
+.theme-menu {position:absolute;right:0;top:calc(100% + 6px);min-width:134px;z-index:20}
+.theme-menu,.menu-panel {background:var(--page);border:1px solid var(--line);box-shadow:0 8px 32px #0002;border-radius:12px;padding:6px;animation:menu-in 120ms ease-out}
+.theme-menu button {display:block;width:100%;text-align:left;border:0}
+.theme-menu [aria-pressed=true] {color:var(--accent);background:var(--chosen)}
+.theme-menu [aria-pressed=true]::after {content:"✓";float:right}
+@keyframes menu-in {from{opacity:0;transform:translateY(-3px)}}
+::view-transition-old(root),::view-transition-new(root) {animation:none;mix-blend-mode:normal}
+::view-transition-group(*) {animation-duration:0s;pointer-events:none}
+::view-transition-old(camera-a),::view-transition-old(camera-b) {display:none}
+::view-transition-new(camera-a),::view-transition-new(camera-b) {animation:none}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after {animation-duration:0s!important;transition-duration:0s!important}}
+
+::view-transition {pointer-events:none}
+
+.theme-trigger {display:grid;place-items:center;position:relative}
+.theme-trigger::before,.theme-trigger::after {content:"";position:absolute}
+.theme-trigger[data-icon=system]::before {width:16px;height:11px;border:1.7px solid;border-radius:3px;transform:translateY(-1px)}
+.theme-trigger[data-icon=system]::after {width:8px;border-top:2px solid;transform:translateY(8px)}
+.theme-trigger[data-icon=light]::before {width:9px;height:9px;border:1.6px solid;border-radius:50%}
+.theme-trigger[data-icon=light]::after {width:2px;height:2px;border-radius:50%;background:transparent;box-shadow:0 -9px,0 9px,-9px 0,9px 0,6px 6px,-6px -6px,6px -6px,-6px 6px}
+.theme-trigger[data-icon=dark]::before {width:14px;height:14px;border-radius:50%;box-shadow:-4px 3px 0 currentColor;transform:translate(2px,-2px)}
