@@ -2,7 +2,6 @@
   "manifest_version": 3,
   "name": "畅课复习下载助手",
   "version": "1.2.0",
-  "version_name": "1.2.0 RC3",
   "description": "在畅课中按章节勾选开放下载的课件和课堂录播，提供双机位在线复习、上下课时连播和离线保存。",
   "minimum_chrome_version": "120",
   "permissions": ["activeTab", "scripting", "downloads", "storage"],

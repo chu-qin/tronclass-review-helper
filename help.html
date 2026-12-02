@@ -7,6 +7,6 @@
 <h2>无法下载时</h2><ul><li><strong>登录失效：</strong>重新登录课程网站，刷新课件页，再打开插件。</li><li><strong>页面已切换：</strong>关闭插件，进入需要的课件，再点击插件；也可使用“重新识别”。</li><li><strong>平台拒绝访问 / 地址为空：</strong>联系老师检查权限或重新上传。插件不会修改课程权限。</li><li><strong>下载中断：</strong>检查网络，重新点击下载获取新地址。之前的临时地址可能过期。</li><li><strong>关闭弹窗：</strong>已提交到 Chrome 的下载会继续。再次打开插件可查看本次浏览器会话中的下载记录。</li><li><strong>页面或版本不兼容：</strong>请从课程内打开。对播放清单、未开放下载或缺少所选机位的课节，插件会显示原因。</li></ul>
 <h2>数据与权限</h2><p>点击插件时，<code>activeTab</code> 和 <code>scripting</code> 临时用于当前课件页；<code>downloads</code> 用于保存和显示下载状态；<code>storage</code> 保存窗口偏好、课程分组、机位偏移、复习进度和本次会话的下载编号。插件没有常驻网站权限，不读取或导出 Cookie，不包含统计服务，不向额外服务器上传数据。</p>
 <p>插件不保存临时签名下载地址；每次下载都会重新请求平台。网站照常使用浏览器的登录状态。如果学校更改接口，可能需要更新插件。</p>
-<h2>版本与验证范围</h2><p>本地测试版 1.2.0，Chrome 120 及以上。文档课件接口结构经过实际页面核对，逻辑有自动测试覆盖。真实登录课程中的完整插件点击流程仍需安装后验证；平台升级后可能需要适配。</p>
+<h2>版本与验证范围</h2><p>正式版 1.2.0，适用于 Chrome 120 及以上版本。升级时将新版解压到原扩展目录，在扩展管理页点「重新加载」，再打开复习室。真实课程已确认课时配对与既有录播下载播放。远距离跳转、双机位恢复和离线合并接缝使用自制视频验证。</p>
 <p class="foot">接口参考：<a href="https://github.com/BobLiu0518/TronClass-Resource-Download" target="_blank" rel="noopener">TronClass-Resource-Download</a>。浏览器接口参考：<a href="https://developer.chrome.com/docs/extensions/develop/concepts/activeTab" target="_blank" rel="noopener">Chrome 扩展官方文档</a>。</p>
 </main></body></html>
