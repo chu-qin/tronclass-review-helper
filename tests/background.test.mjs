@@ -11,7 +11,8 @@ globalThis.chrome = {
   runtime: { id: "test-extension", getURL: (path) => `chrome-extension://test-extension/${path}`, onMessage: { addListener: (fn) => { listeners.message = fn; } } },
   scripting: { executeScript: async (args) => {
     requests.push(args);
-    return [{ result: { ok: true, pageUrl, resource: { id: "2001", name: "第2章.ppt" }, url: "https://files.example/chapter2.pdf?signature=fresh" } }];
+    return [{ result: { ok: true, pageUrl, previewOnly: args.args[0].previewOnly,
+      resource: { id: "2001", name: "第2章.ppt" }, url: "https://files.example/chapter2.pdf?signature=fresh" } }];
   } },
   storage: { session: {
     set: async (values) => Object.assign(session, values),
@@ -61,4 +62,14 @@ test("只能定位自身下载记录", async () => {
   await handleRequest({ type: "SHOW", id: 7 });
   assert.equal(listeners.shown, 7);
   await assert.rejects(() => handleRequest({ type: "SHOW", id: 999 }));
+});
+test("预览下载校验最终响应，拒绝伪装成 PDF 的其他格式", async () => {
+  for (const mime of ["application/pdf", "application/vnd.ms-powerpoint", "application/xml"]) {
+    const result = await handleRequest({ type: "DOWNLOAD", tabId: 42, pageUrl, referenceId: "2001", previewOnly: true });
+    assert.equal(requests.at(-1).args[0].previewOnly, true);
+    const item = items.get(result.id);
+    const suggestion = await new Promise(resolve => listeners.filename({ ...item, mime, url: item.options.url }, resolve));
+    if (mime === "application/pdf") assert.equal(suggestion.filename, "第2章.pdf");
+    else assert.equal(listeners.cancelled, item.id);
+  }
 });

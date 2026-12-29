@@ -6,7 +6,8 @@ let context, rows = [], groups = [], group = -1, part = 0, generation = 0, catal
 let master, follower, swapped = false, local = false, lastSave = 0, refreshUsed = false;
 let primaryCamera = "ENCODER";
 let storeKey, marks = {}, edits = {}, files = new Map(), mediaUrls = [];
-let exportJob, dragging = false, metadataJob;
+let exportJob, dragging = false, metadataJob, currentRow;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const active = () => groups[group]?.[part];
 const say = text => { ui.status.textContent = text; };
 function button(label, action, selected = false) {
@@ -31,11 +32,13 @@ function save(force = false) {
 }
 function release() {
   generation++;
-  metadataJob?.abort(); metadataJob=null;
+  finishDrag(false);
+  metadataJob?.abort(); metadataJob=null; ui.measure.textContent="显示整节进度";
   const elements = [...ui.screen.querySelectorAll("video")];
   master = follower = null; ui.soundOptions.hidden = true;
   ui.screen.replaceChildren(); ui.insetTools.hidden = ui.restoreInset.hidden = ui.retry.hidden = true;
   showControls();
+  ui.player.dataset.loading = "false"; ui.previewTime.hidden = true; dragging = false;
   for (const v of elements) { v.pause(); v.removeAttribute("src"); v.load(); }
   mediaUrls.forEach(url => URL.revokeObjectURL(url)); mediaUrls = [];
   ui.play.dataset.playing = "false"; ui.play.textContent = "播放"; ui.sync.textContent = "";
@@ -54,16 +57,15 @@ function times() {
   ui.seek.disabled = !master || !total; ui.seek.max = total || 0; if (!dragging) ui.seek.value = before + (master?.currentTime || 0);
   ui.clock.textContent = formatTime(Number(ui.seek.value));
   ui.playedFill.style.width = (total ? Number(ui.seek.value) / total * 100 : 0) + "%";
-  ui.total.textContent = formatTime(total) + (!full && parts.length > 1 ? "（当前课时）" : "");
-  ui.buffered.textContent = "";
+  ui.total.textContent = formatTime(total);
+  ui.total.title = !full && parts.length > 1 ? "当前课时时长" : "整节时长";
+  ui.seek.setAttribute("aria-valuetext", ui.clock.textContent + " / " + ui.total.textContent);
   const buffered = master?.buffered;
   const regions = [];
   if (buffered && total) {
     for (let i=0; i<buffered.length; i++) {
       regions.push(`transparent ${(before+buffered.start(i))/total*100}%, var(--muted) 0 ${(before+buffered.end(i))/total*100}%, transparent 0`);
-      if (!local && buffered.start(i)<=master.currentTime && buffered.end(i)>=master.currentTime) {
-        ui.buffered.textContent = "当前位置已缓冲至 " + formatTime(before + buffered.end(i));
-      }
+
     }
   }
   ui.bufferFill.style.background = regions.length ? "linear-gradient(to right,transparent 0%," + regions.join(",") + ",transparent 100%)" : "none";
@@ -77,30 +79,61 @@ function lessonTitle(parts) {
   const ordinal = sameDay.length > 1 ? " · 第 " + (sameDay.indexOf(parts) + 1) + " 节" : "";
   return "课堂录播" + ordinal;
 }
-function renderList() {
+function locateCurrent() {
+  if (!currentRow) return;
+  const list = ui.list.getBoundingClientRect(), row = currentRow.getBoundingClientRect();
+  if (row.top < list.top || row.bottom > list.bottom) {
+    ui.list.scrollTo({top:ui.list.scrollTop + row.top - list.top - (list.height-row.height)/2,
+      behavior:reducedMotion.matches ? "instant" : "smooth"});
+  }
+}
+
+function renderList(filterChanged = false) {
   const scroll = ui.list.scrollTop, query = ui.search.value.trim().toLocaleLowerCase();
+  const restoreFocus = document.activeElement && ui.list.contains(document.activeElement);
+  currentRow = null;
   ui.list.replaceChildren();
-  let lastDay, count = 0;
+  let count = 0;
   groups.forEach((parts,index) => {
-    const date = local ? "本地课节" : day(parts[0].start);
+    const date = local ? "" : day(parts[0].start);
     const period = timeRange(parts), title = lessonTitle(parts);
     if (![date,period,title,...parts.map(p => p.title)].join(" ").toLocaleLowerCase().includes(query)) return;
-    if (date !== lastDay) {
-      lastDay = date;
-      const heading = document.createElement("h3"); heading.textContent = date; ui.list.append(heading);
-    }
-    const row = button("", () => { if (ui.listDrawer.open) ui.listDrawer.close(); select(index); }, index === group);
+    const row = button("", () => {
+      if (ui.listDrawer.open) ui.listDrawer.close();
+      if (index === group && master && !master.error) {
+        if (master.paused) play();
+        return;
+      }
+      select(index);
+    }, index === group);
     row.className = "lesson-row"; row.title = parts.map(p => p.title).join(" / ");
+    const number = document.createElement("span");
+    number.className = "index";
+    number.setAttribute("aria-hidden","true");
+    if (index === group) {
+      currentRow = row;
+      number.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+    } else number.textContent = String(index+1).padStart(2,"0");
     const name = document.createElement("strong"), meta = document.createElement("small");
     name.textContent = title;
     const mark = parts.reduce((best,p) => (marks[p.activityId]?.updated || 0) > (marks[best.activityId]?.updated || 0) ? p : best);
     const time = marks[mark.activityId]?.time;
-    const resume = time > 0 ? (parts.length === 2 ? ["上半节 ","下半节 "][parts.indexOf(mark)] : "") + formatTime(time) : "";
-    meta.textContent = [parts.length === 2 ? "两个课时" : "单课时",resume && "续播 " + resume].filter(Boolean).join(" · ");
-    row.append(name,meta); ui.list.append(row); count++;
+    const resume = time > 0 && index !== group ? (parts.length === 2 ? ["上半节 ","下半节 "][parts.indexOf(mark)] : "") + formatTime(time) : "";
+    const detail = !local && period ? period : parts.length === 2 ? "两个课时" : "单课时";
+    meta.textContent = [date,detail,resume && "续播 " + resume].filter(Boolean).join(" · ");
+    row.append(number,name,meta); ui.list.append(row); count++;
   });
-  if (!count) { const note = document.createElement("p"); note.className="info"; note.textContent = query ? "没有匹配的课节" : "暂无课节"; ui.list.append(note); }
-  ui.list.scrollTop = scroll;
+  ui.lessonCount.textContent = (query ? count+" / " : "") + groups.length + " 节";
+  ui.locate.disabled = !groups.length;
+  if (!count) {
+    const note = document.createElement("p"); note.className="empty";
+    note.textContent = query ? "没有匹配的课节" : "暂无课节";
+    if (query) note.append(button("清空搜索",()=>{ui.search.value="";renderList();ui.search.focus();}));
+    ui.list.append(note);
+  }
+  ui.list.scrollTop = filterChanged ? 0 : scroll;
+  if (restoreFocus) currentRow?.focus({preventScroll:true});
+  if (!filterChanged) locateCurrent();
 }
 function render() {
   renderList(); ui.parts.replaceChildren(); ui.partner.replaceChildren();
@@ -117,9 +150,21 @@ function render() {
     item.title = p.title; ui.parts.append(item);
   });
   ui.title.textContent = parts.length ? lessonTitle(parts) : "选择一节课";
+  ui.title.title = ui.title.textContent;
   ui.courseName.textContent = local ? "本地复习" : (context?.title || "").replace(/\s*[-–—]\s*畅课\s*$/, "");
-  ui.lessonDate.textContent = local ? "本地视频" : parts.length ? day(parts[0].start) : "";
+  ui.lessonDate.textContent = !local && parts.length ? [day(parts[0].start),timeRange(parts)].filter(Boolean).join("  ") : "";
   ui.idle.hidden = Boolean(master);
+  ui.idleTitle.textContent = parts.length ? "当前课节暂时无法播放" : "打开本地视频开始复习";
+  ui.groupTools.disabled = !active();
+  ui.groupPanel.dataset.local = String(local);
+  ui.original.hidden = local || !active(); ui.saveLesson.hidden = local;
+  ui.refresh.hidden = !tabId || local;
+  ui.workspace.dataset.offlineStart = String(!groups.length && (!tabId || local));
+  ui.search.disabled = !groups.length;
+  ui.returnOnline.hidden = !local || !tabId;
+  ui.back.disabled = ui.forward.disabled = !master;
+  ui.layout.disabled = !follower;
+  ui.corner.disabled = !follower || ui.layout.value !== "inset";
   ui.saveLesson.disabled = local || !parts.length || parts.some(p => !p.supported);
   updateSummary();
   ui.original.disabled = local || !active(); ui.split.disabled = local || parts.length !== 2;
@@ -145,13 +190,14 @@ function style() {
   if (!master) return;
   master.className = swapped && follower ? "secondary" : "primary";
   if (follower) follower.className = swapped ? "primary" : "secondary";
-  ui.screen.dataset.layout = ui.layout.value;
+  ui.screen.dataset.layout = follower ? ui.layout.value : "one";
+  ui.corner.disabled = !follower || ui.layout.value !== "inset";
   ui.screen.dataset.corner = ui.corner.value;
   ui.insetTools.hidden = !follower || ui.layout.value !== "inset";
   ui.restoreInset.hidden = !follower || ui.layout.value !== "one";
   if (follower) {
     const camera = (swapped ? master : follower).title;
-    ui.swapLabel.textContent = camera + " ⇄";
+    ui.swapLabel.textContent = camera + " · 切换";
     ui.insetSwap.setAttribute("aria-label","将" + camera + "切为主画面");
     ui.restoreInset.title = "打开" + camera + "小窗";
   }
@@ -171,6 +217,7 @@ async function openPart(index, at = 0, autoplay = false, retry = false) {
   save(true); release(); part = index; const token = generation;
   const p = active(); refreshUsed = retry; swapped = false;
   ui.offset.value = marks[p.activityId]?.offset ?? p.offset ?? 0;
+  ui.player.dataset.loading = String(local || !!p.supported);
   render();
   if (!local && !p.supported) { say("此课时请在课程原页观看。"); return; }
   say("正在打开" + p.title + "…");
@@ -198,7 +245,10 @@ async function openPart(index, at = 0, autoplay = false, retry = false) {
       const v = document.createElement("video"); v.playsInline = true; v.preload = "metadata";
       v.title = cameraName[track.camera]; v.dataset.camera = track.camera; v.defaultPlaybackRate = v.playbackRate = Number(ui.rate.value);
       v.style.viewTransitionName = ui.screen.childElementCount ? "camera-b" : "camera-a";
-      v.onclick = () => { if (v.classList.contains("secondary") && ui.layout.value === "inset") ui.swap.click(); };
+      v.onclick = () => {
+        if (v.classList.contains("secondary") && ui.layout.value === "inset") ui.swap.click();
+        else ui.play.click();
+      };
       ui.screen.append(v); return v;
     });
     [master,follower] = videos;
@@ -215,23 +265,26 @@ async function openPart(index, at = 0, autoplay = false, retry = false) {
     master.muted = tracks[0].silent; master.volume = Number(ui.volume.value);
     if (follower) follower.muted = true;
     const on = (el,name,fn) => el?.addEventListener(name,() => { if (generation === token) fn(); });
+    on(master,"loadeddata",()=>{ui.player.dataset.loading="false";});
+    on(master,"canplay",()=>{ui.player.dataset.loading="false";});
     on(master,"loadedmetadata",() => {
       marks[p.activityId] = {...marks[p.activityId],duration:master.duration};
       if (Number.isFinite(master.duration)) master.currentTime = Math.max(0,Math.min(at, master.duration - 0.1));
       times(); say(tracks.map(t=>cameraName[t.camera]).join(" + ") + " · " + (local ? "本地播放" : "在线播放"));
       if (autoplay) play();
-      else if (at > 0) ui.play.textContent = "继续播放 · " + (groups[group].length === 2 ? ["上半节 ","下半节 "][part] : "") + formatTime(at);
+      else if (at > 0) ui.play.textContent = "继续播放 · " + formatTime(at);
     });
     on(master,"error",() => {
+      ui.player.dataset.loading="false";
       if (!local && !refreshUsed && [2,4].includes(master.error?.code)) {
         openPart(index, master.currentTime || at, autoplay || !master.paused,true); return;
       }
       ui.retry.hidden = false;
       say(local ? "Chrome 无法解码该文件，请检查视频格式。" : "视频无法播放。请检查登录与网络，或打开课程原页。");
     });
-    on(master,"playing",()=>{ui.play.dataset.playing="true";ui.play.textContent="暂停";showControls();catchUp(true);});
+    on(master,"playing",()=>{ui.player.dataset.loading="false";ui.play.dataset.playing="true";ui.play.textContent="暂停";showControls();catchUp(true);});
     on(master,"pause",()=>{ui.play.dataset.playing="false";ui.play.textContent="播放";showControls();follower?.pause();save(true);});
-    on(master,"waiting",()=>follower?.pause());
+    on(master,"waiting",()=>{ui.player.dataset.loading="true";follower?.pause();});
     on(master,"seeked",()=>catchUp(true));
     on(master,"timeupdate",()=>{times();catchUp();save();});
     on(master,"ended",()=>{if (part+1 < groups[group].length) openPart(part+1,0,true); else if (ui.auto.checked && group+1 < groups.length) select(group+1,false);});
@@ -242,7 +295,7 @@ async function openPart(index, at = 0, autoplay = false, retry = false) {
     });
     videos.forEach((v,i)=>{v.src = tracks[i].url;});
     render();style();
-  } catch(error) { if (token === generation) { ui.retry.hidden = false; say(error.message); } }
+  } catch(error) { if (token === generation) { ui.player.dataset.loading="false"; ui.retry.hidden = false; say(error.message); } }
 }
 function clearCatalog() {
   save(true); release(); groups=[]; rows=[]; group=-1; files.clear(); storeKey=null; marks={}; edits={}; context=null; render();
@@ -252,19 +305,21 @@ async function settings(key) {
   return [saved[key+":progress"] || {},saved[key+":groups"] || {}];
 }
 async function catalog() {
-  const ver = ++catalogGeneration; clearCatalog(); local=false; say("正在读取课程目录…");
+  const ver = ++catalogGeneration; local=false; ui.search.value=""; clearCatalog(); ui.refresh.disabled=true; ui.player.dataset.loading="true"; say("正在读取课程目录…");
   try {
     const res = await send({type:"CATALOG",kind:"lesson"});
     const key = "review:" + new URL(res.pageUrl).origin + "/" + res.courseId;
     const saved = await settings(key); if (ver !== catalogGeneration) return;
-    context=res; storeKey=key; [marks,edits]=saved; rows=res.rows; groups=lessons(rows,edits);
+    ui.player.dataset.loading="false"; context=res; storeKey=key; [marks,edits]=saved; rows=res.rows; groups=lessons(rows,edits);
     if (groups.length) select(Math.max(0,groups.findIndex(g=>g.some(p=>p.activityId===marks.last))),true,false);
     else {render();say("目录中没有已开放的录播。");}
-  } catch(e) { if (ver === catalogGeneration) say(e.message+" 也可以打开离线文件夹。"); }
+  } catch(e) {
+    if (ver === catalogGeneration) { ui.player.dataset.loading="false"; say(e.message+" 也可以打开离线文件夹。"); }
+  } finally { if (ver === catalogGeneration) ui.refresh.disabled=false; }
 }
 ui.local.onchange = async () => {
   const chosen = [...ui.local.files]; ui.local.value=""; if (!chosen.length) return;
-  ui.importError.textContent=""; ui.importPanel.close(); const ver=++catalogGeneration; clearCatalog();local=true;
+  ui.importError.textContent=""; ui.importPanel.close(); const ver=++catalogGeneration;local=true;ui.search.value="";clearCatalog();
   try {
     const found = [], index = new Map(chosen.map(f=>[f.webkitRelativePath,f]));
     for (const f of chosen.filter(f=>f.name.endsWith(".review.json"))) {
@@ -295,29 +350,108 @@ ui.combine.onclick=()=>{
 };
 ui.reset.onclick=()=>regroup(()=>{edits={};});
 ui.full.onclick=()=>document.fullscreenElement ? document.exitFullscreen() : ui.player.requestFullscreen().catch(()=>say("浏览器暂时无法进入全屏。"));
-ui.refresh.onclick=catalog; ui.prev.onclick=()=>select(group-1); ui.next.onclick=()=>select(group+1);
-ui.play.onclick=()=>{if (master?.paused) play();else master?.pause();};
-ui.seek.onpointerdown=()=>{dragging=true;};
-ui.seek.onpointercancel=ui.seek.onpointerup=()=>{dragging=false;};
+ui.refresh.onclick=catalog; ui.returnOnline.onclick=catalog; ui.prev.onclick=()=>select(group-1); ui.next.onclick=()=>select(group+1);
+let feedbackTimer;
+function feedback(message) {
+  clearTimeout(feedbackTimer);
+  ui.feedback.textContent = message;
+  ui.feedback.hidden = false;
+  if (!reducedMotion.matches) {
+    ui.feedback.getAnimations().forEach(animation=>animation.cancel());
+    ui.feedback.animate([{opacity:0},{opacity:1,offset:.18},{opacity:1,offset:.72},{opacity:0}],{duration:650});
+  }
+  feedbackTimer = setTimeout(()=>{ui.feedback.hidden=true;},650);
+}
+ui.play.onclick=()=>{
+  if (!master) return;
+  if (master.paused) play(); else master.pause();
+};
+function jump(delta) {
+  if (!master || ui.seek.disabled) return;
+  times();
+  ui.seek.value = Number(ui.seek.value) + delta;
+  ui.seek.onchange();
+  feedback(delta > 0 ? "+5 秒" : "−5 秒");
+}
+ui.back.onclick = () => jump(-5);
+ui.forward.onclick = () => jump(5);
+function seekPreview(event) {
+  if (ui.seek.disabled) return;
+  const rect = ui.seek.getBoundingClientRect();
+  const x = Math.max(0,Math.min(rect.width,event.clientX - rect.left));
+  const second = Number(ui.seek.max) * Math.min(1,Math.max(0,(x-6)/(rect.width-12)));
+  const prefix = ui.seam.hidden ? "" : second < duration(groups[group][0]) ? "上半节 · " : "下半节 · ";
+  ui.previewTime.textContent = prefix + formatTime(second);
+  ui.previewTime.hidden = false;
+  ui.previewTime.style.left = Math.max(68,Math.min(rect.width-68,x)) + "px";
+}
+ui.seek.onpointerdown=event=>{dragging=true;seekPreview(event);};
+ui.seek.onpointermove=seekPreview;
+ui.seek.onpointerleave=()=>{ui.previewTime.hidden=true;};
+ui.seek.onpointercancel=ui.seek.onpointerup=()=>{dragging=false;ui.previewTime.hidden=true;};
 ui.seek.onchange=()=>{if (!master) return; const value=Number(ui.seek.value), {full,lengths}=times();
   const pos=full ? locate(value,lengths) : {index:part,time:value};
-  if (pos.index!==part) openPart(pos.index,pos.time,!master.paused);else master.currentTime=pos.time;};
+  if (pos.index!==part) openPart(pos.index,pos.time,!master.paused);
+  else { master.currentTime=pos.time; times(); }
+};
 ui.rate.onchange=()=>{for (const v of [master,follower]) if(v) v.defaultPlaybackRate=v.playbackRate=Number(ui.rate.value);};
 ui.swap.onclick = () => {
   if (!follower) return;
   const videos = [master,follower];
-  for (const v of videos) v.getAnimations().forEach(animation => animation.cancel());
   const old = videos.map(v => v.getBoundingClientRect());
+  for (const v of videos) v.getAnimations().forEach(animation => animation.cancel());
   swapped = !swapped; primaryCamera = (swapped ? follower : master).dataset.camera; style();
   if (ui.layout.value === "one" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   videos.forEach((v,i) => {
     const rect = v.getBoundingClientRect(), prev = old[i];
     if (!rect.width || !rect.height) return;
     v.animate([{transformOrigin:"0 0",transform:`translate(${prev.x-rect.x}px,${prev.y-rect.y}px) scale(${prev.width/rect.width},${prev.height/rect.height})`},
-      {transformOrigin:"0 0",transform:"none"}],{duration:160,easing:"ease-out"});
+      {transformOrigin:"0 0",transform:"none"}],{duration:235,easing:"cubic-bezier(.2,.75,.24,1)"});
   });
 };
-ui.insetSwap.onclick = () => ui.swap.click();
+// A click swaps cameras. Dragging only repositions the inset, without touching playback.
+let insetDrag, dragged = false;
+ui.insetSwap.onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0 || !follower) return;
+  const video = swapped ? master : follower;
+  dragged = false;
+  ui.insetSwap.setPointerCapture(event.pointerId);
+  insetDrag = {id:event.pointerId, video, x:event.clientX, y:event.clientY,
+    start:ui.insetTools.getBoundingClientRect(), bounds:ui.screen.getBoundingClientRect()};
+};
+ui.insetSwap.onpointermove = event => {
+  const drag = insetDrag;
+  if (!drag || event.pointerId !== drag.id) return;
+  const {start,bounds,video} = drag;
+  const dx = event.clientX-drag.x, dy = event.clientY-drag.y;
+  if (!dragged && Math.hypot(dx,dy)<6) return;
+  dragged = true;
+  const left = Math.min(bounds.right-start.right,Math.max(bounds.left-start.left,dx));
+  const top = Math.min(bounds.bottom-start.bottom,Math.max(bounds.top-start.top,dy));
+  video.style.translate = ui.insetTools.style.translate = left+"px "+top+"px";
+};
+function finishDrag(drop) {
+  if (!insetDrag) return;
+  const {bounds,video} = insetDrag;
+  insetDrag = null;
+  const rect = ui.insetTools.getBoundingClientRect();
+  video.style.translate = ui.insetTools.style.translate = "";
+  if (!dragged || !drop) return;
+  const top = rect.top + rect.height/2 < bounds.top + bounds.height/2;
+  const left = rect.left + rect.width/2 < bounds.left + bounds.width/2;
+  ui.corner.value = (top ? "top-" : "") + (left ? "left" : "right");
+  style();
+  const end = ui.insetTools.getBoundingClientRect();
+  if (!reducedMotion.matches) for (const el of [video,ui.insetTools]) {
+    el.animate([{translate:(rect.left-end.left)+"px "+(rect.top-end.top)+"px"},{translate:"none"}],
+      {duration:210,easing:"cubic-bezier(.2,.75,.24,1)"});
+  }
+}
+ui.insetSwap.onpointerup = () => finishDrag(true);
+ui.insetSwap.onlostpointercapture = () => finishDrag(false);
+ui.insetSwap.onclick = event => {
+  if (!event.detail || !dragged) ui.swap.click();
+};
 ui.hideInset.onclick = () => {
   ui.layout.value = "one";
   style(); showControls(); ui.restoreInset.focus({preventScroll:true});
@@ -325,6 +459,8 @@ ui.hideInset.onclick = () => {
 ui.restoreInset.onclick = () => {
   ui.layout.value = "inset";
   style(); showControls(); ui.insetSwap.focus({preventScroll:true});
+  if (!reducedMotion.matches) ui.screen.querySelector(".secondary")?.animate(
+    [{opacity:0,transform:"scale(.91)"},{opacity:1,transform:"none"}],{duration:190,easing:"ease-out"});
 };
 ui.layout.onchange = ui.corner.onchange = style;
 ui.offset.onchange=()=>{ui.offset.value=Math.max(-60,Math.min(60, Number(ui.offset.value)||0));catchUp(true);save(true);};
@@ -339,7 +475,7 @@ function showControls() {
   clearTimeout(controlsTimer); ui.player.dataset.idle = "false";
   if (document.fullscreenElement === ui.player && master && !master.paused)
     controlsTimer = setTimeout(() => {
-      if (!dragging && !ui.player.matches(":has(.theme-menu:not([hidden]))") &&
+      if (!dragging && !insetDrag && !ui.player.matches(":has(.theme-menu:not([hidden]))") &&
           !(keyboardControls && ui.player.contains(document.activeElement)) && !document.querySelector("dialog[open]"))
         ui.player.dataset.idle = "true";
     },2400);
@@ -361,9 +497,24 @@ document.addEventListener("fullscreenchange",() => {
 new ResizeObserver(([entry]) => {
   ui.player.style.setProperty("--transport-height",entry.borderBoxSize[0].blockSize + "px");
 }).observe(ui.transport);
-ui.search.oninput = renderList;
+ui.search.oninput = () => renderList(true);
+ui.locate.onclick = () => {ui.search.value="";renderList();currentRow?.focus({preventScroll:true});};
 ui.seek.oninput = () => { ui.clock.textContent = formatTime(Number(ui.seek.value)); ui.playedFill.style.width = (Number(ui.seek.value)/Number(ui.seek.max)*100)+"%"; };
-ui.volume.oninput = () => { if (master) master.volume = Number(ui.volume.value); };
+let lastVolume = 1;
+ui.volume.oninput = () => {
+  const level = Number(ui.volume.value);
+  if (level > 0) lastVolume = level;
+  if (master) master.volume = level;
+  ui.mute.setAttribute("aria-pressed",String(!level));
+  ui.mute.title = level ? "静音（M）" : "恢复声音（M）";
+  ui.volume.style.setProperty("--level",level*100+"%");
+  ui.volume.setAttribute("aria-valuetext",Math.round(level*100)+"%");
+};
+ui.mute.onclick = () => {
+  ui.volume.value = Number(ui.volume.value) ? "0" : String(lastVolume);
+  ui.volume.oninput();
+  feedback(Number(ui.volume.value) ? "音量 " + Math.round(lastVolume*100)+"%" : "已静音");
+};
 ui.camera.onchange = updateSummary;
 for (const trigger of document.querySelectorAll("[data-open]")) {
   trigger.onclick = () => document.getElementById(trigger.dataset.open).showModal();
@@ -371,24 +522,56 @@ for (const trigger of document.querySelectorAll("[data-open]")) {
 for (const dialog of document.querySelectorAll("dialog:not(#listDrawer)")) {
   dialog.addEventListener("close",showControls);
   dialog.setAttribute("aria-label",dialog.querySelector("h2").textContent);
-  const close = button("关闭",() => dialog.close()); close.className = "close-dialog"; dialog.append(close);
+  const close = button("×",() => dialog.close()); close.className = "close-dialog"; close.setAttribute("aria-label","关闭"); dialog.append(close);
 }
+for (const panel of document.querySelectorAll("dialog")) {
+  panel.addEventListener("click",event=>{
+    if (event.target !== panel) return;
+    const rect = panel.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) panel.close();
+  });
+}
+const wide = matchMedia("(min-width:960px)");
+function setCollapsed(collapsed) {
+  const start = ui.player.getBoundingClientRect();
+  ui.workspace.dataset.collapsed = String(collapsed);
+  if (!reducedMotion.matches) {
+    const end = ui.player.getBoundingClientRect();
+    ui.player.getAnimations().forEach(animation=>animation.cancel());
+    ui.player.animate([
+      {transformOrigin:"0 0",transform:`translateX(${start.left-end.left}px) scale(${start.width/end.width},${start.height/end.height})`},
+      {transformOrigin:"0 0",transform:"none"}],{duration:245,easing:"cubic-bezier(.2,.75,.24,1)"});
+  }
+  if (!reducedMotion.matches && !collapsed) ui.catalogPane.animate(
+    [{opacity:0,transform:"translateX(12px)"},{opacity:1,transform:"none"}],{duration:205,easing:"ease-out"});
+  (collapsed ? ui.showList : ui.collapse).focus({preventScroll:true});
+  if (!collapsed) locateCurrent();
+}
+ui.collapse.onclick = () => setCollapsed(true);
 ui.showList.onclick = () => {
+  if (wide.matches) {setCollapsed(false);return;}
   ui.listDrawer.append(ui.catalogPane); ui.closeList.hidden = false;
-  ui.listDrawer.showModal(); ui.search.focus();
+  ui.listDrawer.showModal(); ui.search.focus(); locateCurrent();
 };
 ui.closeList.onclick = () => ui.listDrawer.close();
 ui.listDrawer.onclose = () => { document.querySelector("main").append(ui.catalogPane); ui.closeList.hidden = true; ui.showList.focus(); };
-matchMedia("(min-width:960px)").addEventListener("change", e => { if (e.matches && ui.listDrawer.open) ui.listDrawer.close(); });
+wide.addEventListener("change", e => { if (e.matches && ui.listDrawer.open) ui.listDrawer.close(); });
 document.addEventListener("keydown",e => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest("input,select,button,a,summary,dialog,.appearance") || document.querySelector("dialog[open]")) return;
-  if (e.code === "Space") { e.preventDefault(); ui.play.click(); }
-  if (e.key.toLowerCase() === "f") ui.full.click();
+  if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing || e.target.closest("input,select,a,summary,dialog,.appearance") || document.querySelector("dialog[open]")) return;
+  if (e.key === "/" && !document.fullscreenElement) {
+    e.preventDefault();
+    if (!groups.length) return;
+    if (!wide.matches || ui.workspace.dataset.collapsed === "true") ui.showList.click();
+    ui.search.focus(); ui.search.select(); return;
+  }
+  if (e.code === "Space" && !e.target.closest("button")) { e.preventDefault(); if (!e.repeat) ui.play.click(); }
+  if (e.key.toLowerCase() === "f" && !e.repeat) ui.full.click();
+  if (e.key.toLowerCase() === "m" && !e.repeat) ui.mute.click();
   if (master && ["ArrowLeft","ArrowRight"].includes(e.key)) {
-    e.preventDefault(); ui.seek.value = Number(ui.seek.value) + (e.key === "ArrowRight" ? 5 : -5); ui.seek.onchange();
+    e.preventDefault(); jump(e.key === "ArrowRight" ? 5 : -5);
   }
 });
-if (tabId) catalog(); else {render();say("打开离线文件夹，或从课程标签页进入在线目录。");}
+if (tabId) catalog(); else {render();say("支持复习文件夹或已有 MP4。要看在线录播，请从畅课课程页打开插件。");}
 
 function finished(id, signal) {
   return new Promise((resolve,reject) => {
@@ -487,7 +670,7 @@ async function measurePart(p, job) {
 }
 ui.measure.onclick=async()=>{
   if (metadataJob || group<0) return;
-  const job=new AbortController();metadataJob=job;ui.measure.disabled=true;
+  const job=new AbortController();metadataJob=job;ui.measure.disabled=true;ui.measure.textContent="正在读取时长…";
   try {
     for (const p of groups[group]) {
       if (duration(p)) continue;
@@ -496,7 +679,7 @@ ui.measure.onclick=async()=>{
     }
     persist(":progress",marks);render();
   } catch(e){if(!job.signal.aborted) say(e.message);}
-  finally {if(metadataJob===job) {metadataJob=null;ui.measure.disabled=false;}}
+  finally {if(metadataJob===job) {metadataJob=null;ui.measure.disabled=false;ui.measure.textContent="显示整节进度";}}
 };
 
 
@@ -506,7 +689,7 @@ ui.openFiles.onclick=async()=>{
   if(chosen.length===2 && chosen[0][1].name===chosen[1][1].name && chosen[0][1].lastModified===chosen[1][1].lastModified && chosen[0][1].size===chosen[1][1].size){
     ui.importError.textContent="两个机位选中了同一文件，请重新选择。";return;
   }
-  ui.importError.textContent=""; ui.importPanel.close(); const ver=++catalogGeneration;clearCatalog();local=true;
+  ui.importError.textContent=""; ui.importPanel.close(); const ver=++catalogGeneration;local=true;ui.search.value="";clearCatalog();
   const id=chosen.map(([cam,f])=>[cam,f.name,f.size,f.lastModified].join("-")).join("|");
   const key="offline-files:"+id;
   try {

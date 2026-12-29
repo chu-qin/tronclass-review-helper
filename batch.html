@@ -1,12 +1,71 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>课程批量下载</title><script src="appearance.js"></script><link rel="stylesheet" href="appearance.css"><link rel="stylesheet" href="batch.css"></head>
-<body><header class="appbar"><span class="brand-mark" aria-hidden="true"></span><span class="brand">畅课复习助手</span><span class="spacer"></span><a href="review.html" id="open-review" target="_blank" rel="noopener">录播复习室 ↗</a><div class="appearance"></div></header><main>
-<header><p id="course">正在读取当前课程</p><h1>批量下载</h1></header>
-<div class="tools"><label>资源类型 <select id="kind"><option value="slides">PPT 与 PDF</option><option value="lesson">课堂录播</option><option value="video">章节视频</option></select></label>
-<label id="camera-label" hidden>录播机位 <select id="camera"><option value="auto">主画面（优先课件画面）</option><option value="ENCODER">课件画面</option><option value="INSTRUCTOR">教师画面</option><option value="STUDENTS">学生画面</option></select></label>
-<button id="refresh">刷新目录</button></div>
-<p id="notice" role="status"></p>
-<p id="progress" role="status"></p><section id="list" aria-label="课程资源"></section>
-<div class="actions"><label><input id="all" type="checkbox"> 全选当前类型</label><button id="start" class="cta" disabled>下载已选文件</button><button id="stop" hidden>停止后续下载</button></div>
-<footer>文件保存到 Chrome 默认下载目录下的课程文件夹。请保留课程标签页和此页面，直到队列结束。</footer>
-</main><script type="module" src="batch.js"></script><script type="module" src="review-link.js"></script></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>课程批量下载</title>
+  <script src="appearance.js"></script>
+  <link rel="stylesheet" href="appearance.css">
+  <link rel="stylesheet" href="batch.css">
+</head>
+<body>
+<header class="appbar">
+  <span class="brand-mark" aria-hidden="true"></span><span class="brand">畅课复习助手</span>
+  <span class="spacer"></span>
+  <a href="review.html" id="open-review" target="_blank" rel="noopener">录播复习室
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg>
+  </a>
+  <div class="appearance"></div>
+</header>
+<main>
+  <header class="intro">
+    <div>
+      <h1>批量下载</h1>
+      <p><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6c-2-2-6-3-10-2v15c4-1 8 0 10 2 2-2 6-3 10-2V4c-4-1-8 0-10 2v15"/></svg><span id="course">正在读取当前课程</span></p>
+    </div>
+    <button id="refresh" aria-label="刷新目录" title="刷新目录">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 7"/></svg><span>刷新目录</span>
+    </button>
+  </header>
+  <div class="tools">
+    <div id="categories" role="group" aria-label="资源类型">
+      <button data-kind="slides" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h16v14H4zM2 3h20M9 21l3-4 3 4M8 8h8m-8 4h5"/></svg>PPT 与 PDF</button>
+      <button data-kind="lesson" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-3v10l-6-3"/></svg>课堂录播</button>
+      <button data-kind="video" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>章节视频</button>
+    </div>
+    <select id="kind" aria-label="资源类型">
+      <option value="slides">PPT 与 PDF</option><option value="lesson">课堂录播</option><option value="video">章节视频</option>
+    </select>
+    <label class="search">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+      <input id="filter" type="search" placeholder="搜索章节或文件" aria-label="搜索章节或文件">
+    </label>
+  </div>
+  <div class="catalog-info">
+    <p id="notice" role="status"></p>
+    <label id="camera-label" hidden>录播机位
+      <select id="camera"><option value="auto">主画面（优先课件）</option><option value="ENCODER">课件画面</option><option value="INSTRUCTOR">教师画面</option><option value="STUDENTS">学生画面</option></select>
+    </label>
+  </div>
+  <section id="list" aria-label="课程资源"></section>
+  <div class="actions">
+    <div class="choices">
+      <label><input id="all" type="checkbox" disabled><span id="allLabel">全选当前类型</span></label>
+      <button id="showAll" hidden></button>
+    </div>
+    <div class="queue">
+      <p id="progress" role="status"></p>
+      <progress id="meter" aria-label="已处理文件" hidden></progress>
+    </div>
+    <button id="start" class="cta" disabled>下载已选文件</button>
+    <button id="stop" hidden>停止后续下载</button>
+  </div>
+  <footer>
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/></svg>
+    <span>文件保存在 Chrome 默认下载目录下的课程文件夹。下载期间请保留课程页和本页。</span>
+  </footer>
+</main>
+<script type="module" src="batch.js"></script>
+<script type="module" src="review-link.js"></script>
+</body>
+</html>

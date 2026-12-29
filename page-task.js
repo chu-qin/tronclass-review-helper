@@ -44,6 +44,20 @@ export async function pageTask(request) {
     const canRecord = a => a.type === "lesson" && a.data?.allow_download === true && a.data.download_setting === "ALLOWALL";
     const active = a => String(a.course_id) === courseId && a.published === true && a.is_closed !== true && a.is_started === true;
     const canUpload = (a, u) => u.allow_download === true && a.data?.allow_download !== false;
+    const isDocument = type => type === "document" || type === "slide";
+    // A document preview is a separate representation. Only use the URL returned
+    // by the platform for the current attachment, never the original-file route.
+    const resolveDocument = async (resource, previewOnly) => {
+      const result = await getJson(`/api/uploads/reference/document/${resource.id}/url`);
+      if (result.status && result.status !== "ready") throw new Error("课件尚未转换完成，请稍后重试。");
+      if (typeof result.url !== "string" || !result.url.trim()) throw new Error("平台暂未提供可用的课件预览。");
+      const fileUrl = new URL(result.url, current.origin);
+      if (fileUrl.protocol !== "https:" || fileUrl.username || fileUrl.password) throw new Error("平台返回了不支持的文件地址。");
+      if (/(?:\/login|authserver|\/auth\/)/i.test(fileUrl.pathname)) throw new Error("平台返回了登录页面，请重新登录课程网站。");
+      if (previewOnly && !/\.pdf$/i.test(fileUrl.pathname)) throw new Error("平台未提供可保存的 PDF 预览。");
+      assertCurrent();
+      return { ok: true, ...context, resource, url: fileUrl.href, previewOnly };
+    };
     const catalogPage = async (recordings, page) => {
       const conditions = { category: recordings ? "lesson" : null, itemsSortBy: { predicate: "chapter", reverse: false } };
       if (!recordings) conditions.ignore_activity_types = ["lesson"];
@@ -75,11 +89,13 @@ export async function pageTask(request) {
               classes: Array.isArray(classes) ? classes.map(String) : [] });
           } else if (!recordings && ["material", "online_video"].includes(a.type)) {
             for (const u of a.uploads || []) {
-              if (u.deleted || !/^\d+$/.test(String(u.reference_id))) continue;
+              if (!u || u.deleted || u.upload?.deleted || !/^\d+$/.test(String(u.reference_id))) continue;
               const video = u.type === "video";
               if (!video && !/\.(pptx?|pdf)$/i.test(u.name)) continue;
               const key = `${a.id}:${u.reference_id}`;
-              rows.set(key, { ...base, key, referenceId: String(u.reference_id), name: u.name, kind: video ? "video" : "slides", supported: canUpload(a, u) });
+              const supported = canUpload(a, u);
+              const previewOnly = !supported && a.type === "material" && isDocument(u.type || "document");
+              rows.set(key, { ...base, key, referenceId: String(u.reference_id), name: u.name, kind: video ? "video" : "slides", supported, previewOnly });
             }
           }
         }
@@ -127,8 +143,12 @@ export async function pageTask(request) {
         return { ok: true, ...context, resource: { id: `lesson:${a.id}`, name: `${a.title} - ${label}.mp4` }, url: url.href, video: true };
       }
       if (!active(a)) throw new Error("活动已变更或当前不可下载。");
-      const u = a.uploads?.find(u => !u.deleted && String(u.reference_id) === request.referenceId);
-      if (!["material", "online_video"].includes(a.type) || !u || !/^\d+$/.test(request.referenceId) || !canUpload(a, u)) throw new Error("附件已移除或未开放下载。");
+      const u = a.uploads?.find(u => !u.deleted && !u.upload?.deleted && String(u.reference_id) === request.referenceId);
+      if (!["material", "online_video"].includes(a.type) || !u || !/^\d+$/.test(request.referenceId)) throw new Error("附件已移除或未开放下载。");
+      if (request.previewOnly && request.kind === "slides" && a.type === "material" && isDocument(u.type || "document") && /\.(pptx?|pdf)$/i.test(u.name)) {
+        return await resolveDocument({ id: request.referenceId, name: u.name }, true);
+      }
+      if (request.previewOnly || !canUpload(a, u)) throw new Error("附件已变更，请刷新目录后重试。");
       if (u.type !== "video" && !/\.(pptx?|pdf)$/i.test(u.name)) throw new Error("附件类型已更改。");
       return { ok: true, ...context, resource: { id: request.referenceId, name: u.name }, url: new URL(`/api/uploads/reference/${u.reference_id}/blob`, current.origin).href, video: u.type === "video" };
     }
@@ -137,6 +157,9 @@ export async function pageTask(request) {
       throw new Error("请进入课件详情页。");
     }
     const activity = await getJson(`/api/activities/${activityId}`);
+    if ((activity.course_id != null && String(activity.course_id) !== courseId) ||
+        (activity.id != null && String(activity.id) !== activityId) || activity.published === false ||
+        activity.is_started === false || activity.is_closed === true) throw new Error("此课件尚未开放、已关闭或已变更。");
     // Use the same activity response as the course page. Older deployments may expose references separately.
     const data = Array.isArray(activity.uploads) ? { references: activity.uploads, uploads: true }
       : await getJson(`/api/activities/${activityId}/upload_references`);
@@ -155,27 +178,21 @@ export async function pageTask(request) {
       const name = String(reference.name || reference.upload?.name || `附件 ${resources.length + 1}`).slice(0, 240);
       const type = String(reference.type || reference.upload?.type || "document");
       const normalUrl = new URL(`/api/uploads/reference/${id}/blob`, current.origin).href;
-      const directUrl = reference.allow_download === true && normalLinks.has(normalUrl) ? normalUrl : null;
+      const allowed = canUpload(activity, reference);
+      const directUrl = allowed && normalLinks.has(normalUrl) ? normalUrl : null;
       const size = Number(reference.size ?? reference.upload?.size);
-      resources.push({ id, name, type, ...(size > 0 && Number.isFinite(size) ? {size} : {}), supported: ["document", "slide"].includes(type) && canUpload(activity, reference), directUrl });
+      resources.push({ id, name, type, ...(size > 0 && Number.isFinite(size) ? {size} : {}),
+        supported: isDocument(type) && allowed, previewOnly: isDocument(type) && !allowed, directUrl });
     }
     // Course identity was captured before the first request.
     if (request.action === "scan") return { ok: true, ...context, resources };
     if (request.action !== "resolve") throw new Error("不支持的操作。");
     const resource = resources.find((entry) => entry.id === String(request.referenceId));
     if (!resource) throw new Error("附件已发生变化，请重新识别课件。");
-    if (!resource.supported) throw new Error("此附件未开放下载或类型暂不支持。");
+    if (request.previewOnly && isDocument(resource.type)) return await resolveDocument(resource, true);
+    if (!resource.supported) throw new Error("原件未开放下载或类型暂不支持，请重新识别课件。");
     if (resource.directUrl) return { ok: true, ...context, resource, url: resource.directUrl };
-    const result = await getJson(`/api/uploads/reference/document/${resource.id}/url`);
-    if (!result.url) {
-      if (result.status && result.status !== "ready") throw new Error("课件尚未转换完成，请稍后重试。");
-      throw new Error("平台没有返回可用文件地址，请联系老师检查课件设置。");
-    }
-    const fileUrl = new URL(result.url, current.origin);
-    if (fileUrl.protocol !== "https:" || fileUrl.username || fileUrl.password) throw new Error("平台返回了不支持的文件地址。");
-    if (/(?:\/login|authserver|\/auth\/)/i.test(fileUrl.pathname)) throw new Error("平台返回了登录页面，请重新登录课程网站。");
-    assertCurrent();
-    return { ok: true, ...context, resource, url: fileUrl.href };
+    return await resolveDocument(resource, false);
   } catch (error) {
     return { ok: false, error: error.message || "读取课件失败，请刷新后重试。" };
   }

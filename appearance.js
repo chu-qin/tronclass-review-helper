@@ -46,6 +46,11 @@
     }).catch(() => {});
     current.finished.finally(() => { if (transition === current) transition = null; });
   }
+  const icons = {
+    system: "M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM8 21h8m-4-3v3",
+    light: "M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19",
+    dark: "M21 14A9.5 9.5 0 0 1 10 3a9.4 9.4 0 1 0 11 11Z"
+  };
   function mount(widget) {
     const trigger = document.createElement("button"), panel = document.createElement("div");
     trigger.className = "theme-trigger"; trigger.type = "button"; trigger.setAttribute("aria-expanded","false");
@@ -53,7 +58,11 @@
     const close = () => { panel.hidden = true; trigger.setAttribute("aria-expanded","false"); };
     for (const [value,label] of Object.entries(labels)) {
       const option = document.createElement("button");
-      option.textContent = label; option.dataset.mode = value;
+      const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+      const path = document.createElementNS(svg.namespaceURI,"path");
+      svg.setAttribute("viewBox","0 0 24 24"); svg.setAttribute("aria-hidden","true");
+      path.setAttribute("d",icons[value]); svg.append(path);
+      option.append(svg,label); option.dataset.mode = value;
       option.onclick = event => {
         const box = trigger.getBoundingClientRect();
         const origin = event.detail ? {x:event.clientX,y:event.clientY} : {x:box.x+box.width/2,y:box.y+box.height/2};
@@ -67,7 +76,15 @@
       panel.hidden = !panel.hidden; trigger.setAttribute("aria-expanded", String(!panel.hidden));
       if (!panel.hidden) panel.querySelector('[aria-pressed="true"]').focus();
     };
-    widget.onkeydown = event => { if (event.key === "Escape" && !panel.hidden) { event.stopPropagation(); close(); trigger.focus(); } };
+    widget.onkeydown = event => {
+      if (panel.hidden) return;
+      if (event.key === "Escape") { event.stopPropagation(); close(); trigger.focus(); }
+      if (["ArrowUp","ArrowDown"].includes(event.key)) {
+        event.preventDefault();
+        const options = [...panel.children], delta = event.key === "ArrowUp" ? -1 : 1;
+        options[(options.indexOf(document.activeElement)+options.length+delta)%options.length].focus();
+      }
+    };
     document.addEventListener("pointerdown",event => { if (!widget.contains(event.target)) close(); });
     widget.addEventListener("focusout",event => { if (!widget.contains(event.relatedTarget)) close(); });
     widget.append(trigger,panel);

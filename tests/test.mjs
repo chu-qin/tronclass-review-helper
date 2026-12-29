@@ -85,7 +85,7 @@ test("页面显示正常下载入口且允许下载时，优先使用该入口",
   assert.equal(result.url, direct);
   assert.equal(page.calls.length, 1);
 });
-test("显式拒绝下载时停止；已授权但缺少按钮时使用平台文件地址", async () => {
+test("原件下载保留授权检查，允许但没有可见链接时使用平台文件地址", async () => {
   const direct = "https://course.example.edu/api/uploads/reference/2001/blob";
   for (const [allow, rects] of [[false, [1]], [true, []]]) {
     const page = fixture({ list: { references: [{ ...references.references[0], allow_download: allow }] }, anchors: [{ href: direct, getClientRects: () => rects }] });
@@ -93,6 +93,42 @@ test("显式拒绝下载时停止；已授权但缺少按钮时使用平台文�
     assert.equal(result.ok, allow);
     assert.equal(result.url, allow ? fileUrl : undefined);
     assert.equal(page.calls.length, allow ? 2 : 1);
+  }
+});
+test("详情页可单独保存平台就绪的 PDF 预览，原件关闭或缺少标志也能识别", async () => {
+  for (const legacy of [false, true]) {
+    for (const allow_download of [false, undefined]) {
+      const reference = { ...references.references[0], allow_download, origin_allow_download: true };
+      const page = fixture({ legacy, list: { references: [reference] } });
+      const scan = await page.run({ action: "scan" });
+      const [attachment] = scan.resources;
+      assert.equal(attachment.previewOnly, true);
+      assert.equal(attachment.directUrl, null);
+      assert.equal(JSON.stringify(scan).includes("Signature"), false);
+      const result = await page.run({ action: "resolve", pageUrl, referenceId: attachment.id, previewOnly: true });
+      assert.equal(result.url, fileUrl);
+      assert.equal(result.previewOnly, true);
+      assert.equal(fileInfo(result.resource.name, result.url).filename, "示例章节.pdf");
+      assert.ok(page.calls.every(call => !call.target.endsWith("/blob")));
+    }
+  }
+});
+test("预览转换中、返回原件、活动关闭或服务器拒绝时停止", async () => {
+  const request = { action: "resolve", pageUrl, referenceId: "2001", previewOnly: true };
+  const list = { references: [{ ...references.references[0], allow_download: false }] };
+  for (const resolved of [{ status: "processing", url: fileUrl }, { status: "ready" },
+    { status: "ready", url: "https://files.example/doc.pptx" }]) {
+    const page = fixture({ list, resolved });
+    assert.equal((await page.run(request)).ok, false);
+  }
+  for (const is_closed of [false, true]) {
+    const page = fixture({ handler: async target => target.includes("/activities/") ?
+      Response.json({ is_closed, uploads: [{ reference_id: 2001, type: "slide", allow_download: false }] }) :
+      new Response("", { status: 403 }) });
+    const result = await page.run(request);
+    assert.equal(result.ok, false);
+    assert.match(result.error, is_closed ? /关闭/ : /拒绝/);
+    assert.equal(page.calls.length, is_closed ? 1 : 2);
   }
 });
 test("去重、忽略已删除附件、视频显示为不支持", async () => {

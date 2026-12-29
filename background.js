@@ -19,12 +19,14 @@ export async function handleRequest(message) {
   if (message.type === "DOWNLOAD" || message.type === "BATCH_FILE") {
     const batch = message.type === "BATCH_FILE";
     const result = await runPage(message.tabId, { action: batch ? "batchResolve" : "resolve", pageUrl: message.pageUrl,
-      referenceId: message.referenceId, activityId: message.activityId, catalogPage: message.catalogPage, kind: message.kind, camera: message.camera });
+      referenceId: message.referenceId, activityId: message.activityId, catalogPage: message.catalogPage, kind: message.kind,
+      camera: message.camera, previewOnly: message.previewOnly === true });
     const info = fileInfo(result.resource.name, result.url);
     const folder = batch ? safeName(result.title.replace(/\s*[-–|]\s*畅课\s*$/, "")).slice(0, 60).trimEnd() : "";
     const relativeName = folder ? `${folder}/${info.filename}` : info.filename;
     const record = { referenceId: result.resource.id, pageUrl: result.pageUrl, name: result.resource.name,
-      filename: info.filename, folder, video: Boolean(result.video), extension: info.extension, converted: info.converted, startedAt: Date.now() };
+      filename: info.filename, folder, video: Boolean(result.video), previewOnly: Boolean(result.previewOnly),
+      extension: info.extension, converted: info.converted, startedAt: Date.now() };
     if (starting.has(result.url)) throw new Error("该文件正在提交，请稍候。");
     starting.set(result.url, record);
     try {
@@ -70,6 +72,12 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     const record = pending || (await chrome.storage.session.get(key))[key];
     if (record?.video && !videoFileResponse(item)) throw new Error("平台返回的内容不是可保存的视频文件。");
     const info = fileInfo(record?.name || item.filename.split(/[\\/]/).pop(), item.finalUrl || item.url, item.mime);
+    if (record?.previewOnly) {
+      const mime = (item.mime || "").split(";")[0].trim().toLowerCase();
+      if (!info.confirmed || info.extension !== "pdf" || !["", "application/pdf", "application/octet-stream"].includes(mime)) {
+        throw new Error("平台返回的内容不是 PDF 预览，已取消保存。");
+      }
+    }
     suggest({ filename: record?.folder ? `${record.folder}/${info.filename}` : info.filename, conflictAction: "uniquify" });
   };
   determine().catch(async error => {

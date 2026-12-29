@@ -129,19 +129,133 @@ try {
   await page.locator("#showList").click(); await capture(page,"窄窗选集");
   await page.locator(".lesson-row").first().click();
   assert.equal(await page.locator("#listDrawer").evaluate(el=>el.open),false);
+  // New layout controls keep the active media nodes and audio route intact.
+  await page.setViewportSize({width:1366,height:768});
+  await page.locator("video.secondary").waitFor();
+  await page.evaluate(()=>{window.beforeDrag=[...document.querySelectorAll("video")];});
+  const stage = await page.locator("#screen").boundingBox();
+  const drag = async (x,y,corner)=>{
+    const rect = await page.locator("#insetSwap").boundingBox();
+    await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+    await page.mouse.down();
+    await page.mouse.move(stage.x+stage.width*x,stage.y+stage.height*y,{steps:6});
+    await page.mouse.up();
+    await page.waitForFunction(value=>document.querySelector("#corner").value===value,corner);
+    await page.waitForFunction(()=>document.querySelector("#insetTools").getAnimations().length===0);
+    await insetVisible("教师");
+    const pos = await page.locator("video.secondary").boundingBox();
+    assert.equal(pos.x+pos.width/2 < stage.x+stage.width/2,x<.5);
+    assert.equal(pos.y+pos.height/2 < stage.y+stage.height/2,y<.5);
+  };
+  await drag(.2,.2,"top-left");
+  await drag(.8,.2,"top-right");
+  await drag(.2,.8,"left");
+  await drag(.8,.8,"right");
+  await page.locator("#collapse").click();
+  assert.equal(await page.locator("#catalogPane").isVisible(),false);
+  await page.keyboard.press("/");
+  await page.waitForFunction(()=>document.activeElement.id==="search");
+  await page.keyboard.type("fm");
+  assert.equal(await page.locator("#search").inputValue(),"fm");
+  assert.equal(await page.locator(".lesson-row").count(),0);
+  await page.locator("#locate").click();
+  assert.equal(await page.locator(".lesson-row").count(),4);
+  assert.ok(await page.evaluate(()=>beforeDrag.every((v,i)=>v===document.querySelectorAll("video")[i])));
+  await page.locator("#volume").evaluate(input=>{input.value=".35";input.dispatchEvent(new Event("input"));});
+  await page.keyboard.press("m");
+  assert.equal(await page.locator("video.primary").evaluate(v=>v.volume),0);
+  await page.keyboard.press("m");
+  assert.equal(await page.locator("video.primary").evaluate(v=>v.volume),.35);
+  await page.locator("video.primary").click();
+  await page.waitForFunction(()=>document.querySelector("video.primary").paused);
+  // Start 8 seconds into part one. Video clocks reset at the seam, the combined clock does not.
+  await page.locator("#seek").evaluate(input=>{input.value="8";input.dispatchEvent(new Event("change"));});
+  await page.waitForFunction(()=>document.querySelector("#parts button:first-child").ariaCurrent==="true" &&
+    Math.abs(document.querySelector("video.primary")?.currentTime-8)<.2);
+  await page.locator("#back").click();
+  const from=await page.locator("video.primary").evaluate(v=>v.currentTime);
+  assert.ok(Math.abs(from-3)<.2);
+  await page.locator("#forward").click();
+  await page.waitForFunction(t=>Math.abs(document.querySelector("video.primary").currentTime-t)<.2,from+5);
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(()=>document.querySelector("#parts button:nth-child(2)").ariaCurrent==="true" &&
+    Math.abs(document.querySelector("video.primary")?.currentTime-1)<.2);
+  assert.ok(Math.abs(Number(await page.locator("#seek").inputValue())-13)<.2);
+  await page.locator("#seek").hover();
+  assert.match(await page.locator("#previewTime").innerText(),/\d+:\d\d/);
+  await page.locator('[data-open="settingsPanel"]').click();
+  await capture(page,"播放设置");
+  await page.mouse.click(10,10);
+  assert.equal(await page.locator("#settingsPanel").isVisible(),false);
+  await page.mouse.move(3,3);
+  const noOverflow = async p=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),p.url()+" horizontal overflow");
+  for(const width of [320,375,420,660,960,1280,1920]){
+    await page.setViewportSize({width,height:740});
+    await noOverflow(page);
+    if(width===375) await capture(page,"窄窗播放");
+  }
   const popup = await context.newPage();
   await popup.setViewportSize({width:404,height:650});
   await popup.goto(new URL("/popup.html",base).href);
   await popup.locator(".resource").first().waitFor();
+  assert.equal(await popup.getByRole("button",{name:"保存预览 PDF",exact:true}).isEnabled(), true);
   const batch = await context.newPage();
   await batch.goto(new URL("/batch.html#1",base).href);
   await batch.locator(".row").first().waitFor(); await batch.locator("#all").check();
+  assert.equal(await batch.locator(".row").first().locator("input").isChecked(), true);
+  assert.match(await batch.locator(".row").first().innerText(), /预览 PDF/);
   assert.match(await batch.locator("#start").textContent(),/2/);
   for (const [mode,name] of [["light","白天"],["dark","夜间"]]) {
     await setTheme(popup,mode);
     await batch.waitForFunction(mode=>document.documentElement.dataset.theme===mode,mode);
     await capture(popup,"插件弹窗-"+name,"body"); await capture(batch,"批量下载-"+name);
   }
+  // Emulate Chrome's two distinct phases: accepting a download and completing it.
+  await popup.evaluate(()=>{
+    const send=chrome.runtime.sendMessage;
+    window.demoDownload={id:1,referenceId:"10",state:"in_progress",startedAt:1,totalBytes:100,bytesReceived:33};
+    chrome.runtime.sendMessage=async message=>{
+      if(message.type==="DOWNLOAD") {
+        window.previewRequested=message.previewOnly;
+        return {ok:true,id:1,extension:"pdf",confirmed:true,converted:true};
+      }
+      if(message.type==="STATUS") return {ok:true,items:[window.demoDownload]};
+      return send(message);
+    };
+  });
+  await popup.locator(".resource .primary").first().click();
+  await popup.waitForFunction(()=>document.querySelector(".file-status").textContent.includes("33%"));
+  assert.equal(await popup.evaluate(()=>window.previewRequested), true);
+  assert.equal(await popup.locator(".resource .primary").first().isDisabled(),true);
+  assert.match(await popup.locator("#notice").innerText(),/PDF/);
+  await popup.evaluate(()=>{window.demoDownload.state="complete";});
+  await popup.locator(".show-file").waitFor();
+  assert.equal(await popup.locator(".resource .primary").first().isEnabled(),true);
+  await batch.locator("#filter").fill("补码");
+  assert.equal(await batch.locator(".row").count(),1);
+  assert.match(await batch.locator("#showAll").innerText(),/1 项/);
+  await batch.locator("#showAll").click();
+  await batch.locator(".chapter h2 input").uncheck();
+  assert.equal(await batch.locator("#start").isDisabled(),true);
+  await batch.locator('[data-kind="lesson"]').click();
+  await batch.locator("#filter").fill("08:50");
+  assert.equal(await batch.locator(".row").count(),4);
+  await batch.setViewportSize({width:375,height:812});
+  await noOverflow(batch);
+  await capture(batch,"窄窗批量");
+  await batch.setViewportSize({width:320,height:710});
+  await noOverflow(batch);
+  await batch.locator("#kind").selectOption("video");
+  await batch.locator(".row").first().waitFor();
+  const guide = await context.newPage();
+  await guide.goto(new URL("/help.html",base).href);
+  await noOverflow(guide);
+  await capture(guide,"使用说明");
+  await guide.locator('[href="#questions"]').click();
+  await guide.locator("summary").first().click();
+  assert.equal(await guide.locator("details").first().evaluate(el=>el.open),true);
+  await guide.setViewportSize({width:320,height:710});
+  await noOverflow(guide);
   await page.reload(); await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark");
   await popup.emulateMedia({reducedMotion:"reduce"});
   const countBefore=await popup.evaluate(()=>window.reveals.length);
@@ -162,8 +276,15 @@ try {
     await inner.locator(".resource").first().waitFor();
     await inner.locator("#review").click();
     await inner.locator(".lesson-row").first().waitFor();
+    await sample.getByRole("button",{name:"批量下载",exact:true}).click();
+    await inner.locator(".row").first().waitFor();
+    await sample.getByRole("button",{name:"使用说明",exact:true}).click();
+    await inner.locator('[href="#watch"]').click();
+    await inner.locator("#watch").evaluate(el=>new Promise(resolve=>{
+      const tick=()=>el.getBoundingClientRect().top<100 ? resolve() : requestAnimationFrame(tick); tick();
+    }),undefined,{timeout:3000});
     await sample.close();
   }
   assert.deepEqual(errors,[]);
-  console.log("Chrome UI checks passed: dual playback, themes, fullscreen, search, drawer, segments, batch selection, persistence and reduced motion.");
+  console.log("Chrome UI checks passed: dual playback, four-corner drag, themes, fullscreen, shortcuts, seeking, responsive layout, popup status, filtering, batch selection, help and reduced motion.");
 } finally { await browser.close(); }

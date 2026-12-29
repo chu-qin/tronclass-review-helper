@@ -18,16 +18,27 @@ for(const [camera,pattern] of [["ENCODER","testsrc2"],["INSTRUCTOR","smptebars"]
     "drawtext=text='COMPUTER ARCHITECTURE     /     LECTURE 02':x=60:y=82:fontsize=16:fontcolor=0x54545f",
     "drawtext=text='Binary addition':x=56:y=135:fontsize=68:fontcolor=0x26262d",
     "drawtext=text='Adding two unsigned words':x=60:y=227:fontsize=25:fontcolor=0x60606a",
-    "drawbox=x=60:y=308:w=840:h=126:color=0xE7E9F0:t=fill",
-    "drawtext=text='0101   +   0011    =    1000':x=99:y=343:fontsize=46:fontcolor=0x37457f",
-    "drawtext=text='OPERANDS':x=60:y=479:fontsize=15:fontcolor=0x575760",
-    "drawbox=x=175:y=487:w=180:h=4:color=0xC7C9D4:t=fill",
-    "drawbox=x=175:y=487:w=12:h=4:color=0x4655A5:t=fill:enable='lt(mod(t,2),1)'"
+    "drawbox=x=60:y=282:w=840:h=105:color=0xE7E9F0:t=fill",
+    "drawtext=text='0101   +   0011    =    1000':x=109:y=312:fontsize=44:fontcolor=0x37457f",
+    "drawtext=text='OPERANDS':x=60:y=455:fontsize=15:fontcolor=0x575760",
+    "drawbox=x=175:y=462:w=180:h=4:color=0xC7C9D4:t=fill",
+    "drawbox=x=175:y=462:w=12:h=4:color=0x4655A5:t=fill:enable='lt(mod(t,2),1)'"
   ].join(",");
-  const cameraFilter = camera==="ENCODER" ? slide : "hue=s=0,drawtext=text='CAM  02':fontsize=24:fontcolor=white:box=1:boxcolor=black@0.75:x=15:y=15";
-  const video = long ? pattern+"=size=320x180:rate=25" : camera==="ENCODER" ? "color=c=0xF8F7F4:size=960x540:rate=25" : "testsrc2=size=320x180:rate=25";
+  // A second, moving chalkboard view keeps both synthetic inputs useful when swapped.
+  const board = [
+    "drawgrid=width=24:height=24:thickness=1:color=white@0.04",
+    "drawtext=text='BINARY    /    04':x=20:y=18:fontsize=11:fontcolor=0xbabdf0",
+    "drawtext=text='0 1 0 1':x=105:y=33:fontsize=29:fontcolor=0xf4f5ff",
+    "drawtext=text='+  0 0 1 1':x=54:y=72:fontsize=29:fontcolor=0xf4f5ff",
+    "drawbox=x=48:y=111:w=223:h=2:color=0x9499b6:t=fill",
+    "drawtext=text='1 0 0 0':x=105:y=126:fontsize=29:fontcolor=0xfad581",
+    "drawtext=text='_':x='205-34*mod(floor(t),4)':y=136:fontsize=30:fontcolor=0xfad581"
+  ].join(",");
+  const cameraFilter = camera==="ENCODER" ? slide : board;
+  const video = long ? pattern+"=size=320x180:rate=25" : camera==="ENCODER" ? "color=c=0xF8F7F4:size=960x540:rate=25" : "color=c=0x24273b:size=320x180:rate=25";
   const r=spawnSync(ff,["-v","error","-f","lavfi","-i",video,"-f","lavfi","-i","sine=frequency=440:sample_rate=48000",
     ...(long ? ["-vf","drawtext=text=%{pts}:fontsize=22:fontcolor=white:box=1:boxcolor=black:x=8:y=8"] : ["-vf",cameraFilter]),
+    ...(!long ? ["-af","volume=0.09"] : []),
     "-t",long ? "625":"12","-preset","ultrafast","-c:v","libx264","-pix_fmt","yuv420p","-c:a","aac","-movflags","+faststart",f]);
   if(r.status!==0)throw Error(r.stderr?.toString() || "ffmpeg unavailable");clips["/"+camera+".mp4"]=readFileSync(f);
 }
@@ -46,8 +57,9 @@ assets["/fixture.js"]=Buffer.from('('+function fixtureMain(){
     const start=Date.UTC(2025,9,6+Math.floor(i/2)*7,0,i%2*50);
     return {courseId:"42",activityId:String(i+1),title:name,supported:true,start,end:start+45*60000};
   });
-  const attachments=[{id:"10",name:"运算方法与运算器.pptx",size:2752512,supported:true},{id:"11",name:"补码加法练习.pdf",size:378184,supported:true}];
+  const attachments=[{id:"10",name:"运算方法与运算器.pptx",size:2752512,supported:false,previewOnly:true},{id:"11",name:"补码加法练习.pdf",size:378184,supported:true}];
   const courseware=attachments.map((a,i)=>({...a,key:a.id,chapter:"第二章  运算方法与运算器",kind:"slides",activityId:String(i+1)}));
+  courseware.push({key:"v1",name:"补码加法演示.mp4",chapter:"第二章  运算方法与运算器",kind:"video",activityId:"3",supported:true});
   const noEvent = {addListener(){},removeListener(){}};
   globalThis.chrome={runtime:{getURL:url=>new URL(url,location.href).href,sendMessage:async m=>{
     if(m.type==="CATALOG")return {ok:true,pageUrl,courseId:"42",title,rows:m.kind==="lesson" ? rows.map(p=>({...p,kind:"lesson",name:p.title,chapter:"课堂录播",key:p.activityId})) : courseware};
@@ -100,9 +112,15 @@ if (previewArg !== -1) {
         .replace(/src="([\w-]+\.js)"/g,(_,js)=>'src="'+urls["/"+js]+'"')
         .replace('href="review.html"','href="#review"').replace('href="help.html"','href="#help"');
       frame.onload=()=>frame.contentDocument.addEventListener("click",event=>{
-        const link=event.target.closest("a");if(link && ["#review","#help"].includes(link.getAttribute("href"))){event.preventDefault();show(link.hash.slice(1)+".html");}
+        const link=event.target.closest("a");
+        const href=link?.getAttribute("href");
+        if (href==="#review" || href==="#help") {event.preventDefault();show(href.slice(1)+".html");}
+        else if (href?.startsWith("#")) {
+          event.preventDefault();
+          frame.contentDocument.getElementById(href.slice(1))?.scrollIntoView();
+        }
       });
-      frame.style.width=file==="popup.html"?"min(404px,100%)":"100%";
+      frame.classList.toggle("popup",file==="popup.html");
       nav.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.page===file)));
     }
     for(const [file,label] of pages){
@@ -111,7 +129,7 @@ if (previewArg !== -1) {
     window.addEventListener("message",e=>{if(e.source===frame.contentWindow)show(e.data?.previewPage);});
     show("review.html");
   };
-  writeFileSync(filename,'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>畅课复习助手 · 交互样稿</title><style>*{box-sizing:border-box}body{margin:0;background:#eeeef1;font:14px system-ui}nav{min-height:44px;display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap}button{font:inherit;border:0;border-radius:6px;background:none;padding:4px 10px;cursor:pointer}button[aria-pressed=true]{background:white;color:#4655a5}iframe{height:calc(100dvh - 44px);border:0;display:block;margin:auto;background:white}</style><nav aria-label="查看样稿"></nav><iframe title="交互样稿"></iframe><script>('+preview.toString()+')('+JSON.stringify(data).replaceAll("<","\\u003c")+')<\/script></html>');
+  writeFileSync(filename,'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>畅课复习助手 · 交互样稿</title><style>*{box-sizing:border-box}body{margin:0;background:#eeeef1;font:14px system-ui}nav{height:44px;display:flex;gap:4px;align-items:center;justify-content:center;white-space:nowrap}button{font:inherit;border:0;border-radius:7px;background:none;padding:5px 9px;cursor:pointer;color:#404150}button[aria-pressed=true]{background:white;color:#4649bf;box-shadow:0 1px 4px #1416331a}iframe{height:calc(100dvh - 44px);width:100%;border:0;display:block;margin:auto;background:white}iframe.popup{width:min(404px,100%);margin:18px auto 0;height:min(480px,calc(100dvh - 64px));border-radius:14px;box-shadow:0 10px 28px #24264a22}@media(max-width:440px){button{font-size:12px;padding-inline:5px}}</style><nav aria-label="查看样稿"></nav><iframe title="交互样稿"></iframe><script>('+preview.toString()+')('+JSON.stringify(data).replaceAll("<","\\u003c")+')<\/script></html>');
   console.log("Created interactive preview");process.exit();
 }
 server=createServer((req,res)=>{
