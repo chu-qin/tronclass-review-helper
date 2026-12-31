@@ -30,7 +30,11 @@ export async function handleRequest(message) {
     if (starting.has(result.url)) throw new Error("该文件正在提交，请稍候。");
     starting.set(result.url, record);
     try {
-      const id = await chrome.downloads.download({ url: result.url, filename: relativeName, saveAs: batch ? false : message.saveAs !== false, conflictAction: "uniquify" });
+      // For an opaque preview, let Chrome obtain the suggested name from the
+      // server. Our own attachment name must never count as proof of format.
+      const deferName = record.previewOnly && !info.confirmed;
+      const id = await chrome.downloads.download({ url: result.url, ...(deferName ? {} : { filename: relativeName }),
+        saveAs: batch ? false : message.saveAs !== false, conflictAction: "uniquify" });
       await chrome.storage.session.set({ [`download:${id}`]: { ...record, id } });
       return { ok: true, id, ...info };
     } finally { starting.delete(result.url); }
@@ -71,11 +75,17 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     const key = `download:${item.id}`;
     const record = pending || (await chrome.storage.session.get(key))[key];
     if (record?.video && !videoFileResponse(item)) throw new Error("平台返回的内容不是可保存的视频文件。");
-    const info = fileInfo(record?.name || item.filename.split(/[\\/]/).pop(), item.finalUrl || item.url, item.mime);
+    const finalUrl = item.finalUrl || item.url;
+    const name = record?.name || item.filename.split(/[\\/]/).pop();
+    let info = fileInfo(name, finalUrl, item.mime);
     if (record?.previewOnly) {
       const mime = (item.mime || "").split(";")[0].trim().toLowerCase();
-      if (!info.confirmed || info.extension !== "pdf" || !["", "application/pdf", "application/octet-stream"].includes(mime)) {
-        throw new Error("平台返回的内容不是 PDF 预览，已取消保存。");
+      const generic = !mime || mime === "application/octet-stream";
+      if (generic && !info.confirmed && !fileInfo(name, item.url).confirmed && /\.pdf$/i.test(item.filename || "")) {
+        info = fileInfo(name, finalUrl, "application/pdf");
+      }
+      if (!info.confirmed || info.extension !== "pdf" || !(generic || mime === "application/pdf")) {
+        throw new Error(generic && !info.confirmed ? "平台未标明文件格式，无法确认 PDF 预览。" : "平台返回的内容不是 PDF 预览，已取消保存。");
       }
     }
     suggest({ filename: record?.folder ? `${record.folder}/${info.filename}` : info.filename, conflictAction: "uniquify" });

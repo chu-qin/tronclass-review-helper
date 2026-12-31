@@ -6,11 +6,16 @@ const listeners = {};
 const requests = [];
 const items = new Map();
 const pageUrl = "https://course.example.edu/course/42/learning-activity#/1001";
+const opaquePreview = "https://files.example/objects/abc123?signature=fixture";
 let nextId = 7;
 globalThis.chrome = {
   runtime: { id: "test-extension", getURL: (path) => `chrome-extension://test-extension/${path}`, onMessage: { addListener: (fn) => { listeners.message = fn; } } },
   scripting: { executeScript: async (args) => {
     requests.push(args);
+    if (args.args[0].referenceId === "2002") {
+      return [{ result: { ok: true, pageUrl, title: "示例课程 - 畅课", previewOnly: true,
+        resource: { id: "2002", name: "示例课件.pdf" }, url: opaquePreview } }];
+    }
     return [{ result: { ok: true, pageUrl, previewOnly: args.args[0].previewOnly,
       resource: { id: "2001", name: "第2章.ppt" }, url: "https://files.example/chapter2.pdf?signature=fresh" } }];
   } },
@@ -71,5 +76,34 @@ test("预览下载校验最终响应，拒绝伪装成 PDF 的其他格式", asy
     const suggestion = await new Promise(resolve => listeners.filename({ ...item, mime, url: item.options.url }, resolve));
     if (mime === "application/pdf") assert.equal(suggestion.filename, "第2章.pdf");
     else assert.equal(listeners.cancelled, item.id);
+  }
+});
+test("无后缀预览由响应确认格式，单件与批量均保留附件名称，不保存签名地址", async () => {
+  for (const type of ["DOWNLOAD", "BATCH_FILE"]) {
+    for (const [mime, filename, finalUrl] of [
+      ["application/pdf; charset=binary", "abc123", "https://cdn.example/file"],
+      ["application/octet-stream", "server.pdf", opaquePreview],
+      ["application/octet-stream", "abc123", "https://cdn.example/ready.pdf"]
+    ]) {
+      const result = await handleRequest({type, tabId: 42, pageUrl, referenceId: "2002", previewOnly: true});
+      const item = items.get(result.id);
+      assert.equal("filename" in item.options, false);
+      const suggested = await new Promise(resolve => listeners.filename({ ...item, url: item.options.url, filename, mime, finalUrl }, resolve));
+      assert.equal(suggested.filename, (type === "BATCH_FILE" ? "示例课程/" : "") + "示例课件.pdf");
+      assert.ok(!JSON.stringify(session).includes("signature="));
+    }
+  }
+});
+test("仅有课件名或查询参数中的 pdf 不足以确认预览，拒绝网页、错误数据和未知文件", async () => {
+  for (const [mime, filename] of [["text/html", "login.pdf"], ["application/json", "error.pdf"],
+    ["application/xml", "error.pdf"], ["application/octet-stream", "abc123"], ["", "file"],
+    ["application/vnd.ms-powerpoint", "slide.pdf"]]) {
+    const result = await handleRequest({type: "BATCH_FILE", tabId: 42, pageUrl, referenceId: "2002", previewOnly: true});
+    const item = items.get(result.id);
+    const suggested = await new Promise(resolve => listeners.filename({ ...item, url: item.options.url, filename, mime,
+      finalUrl: "https://cdn.example/download?name=demo.pdf" }, resolve));
+    assert.equal(suggested, undefined);
+    assert.equal(listeners.cancelled, item.id);
+    assert.match(session[`error:${item.id}`], /网页|PDF/);
   }
 });

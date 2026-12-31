@@ -113,11 +113,26 @@ test("详情页可单独保存平台就绪的 PDF 预览，原件关闭或缺少
     }
   }
 });
+test("详情页不以预览路径是否包含 .pdf 为准，保留查询参数并等待浏览器核对格式", async () => {
+  for (const name of ["示例.pdf", "示例.ppt"]) {
+    const list = { references: [{ ...references.references[0], name, allow_download: false }] };
+    for (const path of ["/preview/abc123?file=1&token=fixture", "/download?id=1", "/preview/doc%2Epdf"]) {
+      const url = "https://files.example" + path;
+      const page = fixture({ list, resolved: { status: "ready", url } });
+      const result = await page.run({ action: "resolve", pageUrl, referenceId: "2001", previewOnly: true });
+      assert.equal(result.ok, true, result.error);
+      assert.equal(result.previewOnly, true);
+      assert.equal(result.url, url);
+      assert.ok(page.calls.every(call => !call.target.endsWith("/blob")));
+    }
+  }
+});
 test("预览转换中、返回原件、活动关闭或服务器拒绝时停止", async () => {
   const request = { action: "resolve", pageUrl, referenceId: "2001", previewOnly: true };
   const list = { references: [{ ...references.references[0], allow_download: false }] };
   for (const resolved of [{ status: "processing", url: fileUrl }, { status: "ready" },
-    { status: "ready", url: "https://files.example/doc.pptx" }]) {
+    { status: "ready", url: "https://files.example/doc.pptx" },
+    { status: "ready", url: "https://files.example/doc%2Eppt?name=preview.pdf" }]) {
     const page = fixture({ list, resolved });
     assert.equal((await page.run(request)).ok, false);
   }

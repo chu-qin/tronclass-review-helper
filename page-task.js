@@ -54,7 +54,15 @@ export async function pageTask(request) {
       const fileUrl = new URL(result.url, current.origin);
       if (fileUrl.protocol !== "https:" || fileUrl.username || fileUrl.password) throw new Error("平台返回了不支持的文件地址。");
       if (/(?:\/login|authserver|\/auth\/)/i.test(fileUrl.pathname)) throw new Error("平台返回了登录页面，请重新登录课程网站。");
-      if (previewOnly && !/\.pdf$/i.test(fileUrl.pathname)) throw new Error("平台未提供可保存的 PDF 预览。");
+      // Native PDFs can be served from opaque object URLs. The browser checks
+      // the response type before saving, including after redirects.
+      if (previewOnly) {
+        let path = fileUrl.pathname;
+        try { path = decodeURIComponent(path); } catch { /* Keep the server's URL intact. */ }
+        if (/\.(?:pptx?|ppsx?|docx?|xlsx?|zip|rar|7z|mp4|webm|m3u8|mpd|html?|json|xml|exe|msi|js|bat|cmd|ps1)\/?$/i.test(path)) {
+          throw new Error("平台返回的文件不是 PDF 预览。");
+        }
+      }
       assertCurrent();
       return { ok: true, ...context, resource, url: fileUrl.href, previewOnly };
     };

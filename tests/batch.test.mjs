@@ -65,6 +65,16 @@ test("批量课件复核引用后只保存提供的 PDF 预览，不能把已删
     if (available) assert.equal(result.url, "https://files.example/slide.pdf");
   }
 });
+test("批量选择原生 PDF 时，预览服务返回无扩展名地址也应交给浏览器核实", async () => {
+  const doc = { ...activity, uploads: [{ ...activity.uploads[0], name: "课件.pdf", allow_download: false }] };
+  const url = "https://files.example/objects/abc123?signature=fixture";
+  const fixture = site(target => target.pathname.endsWith("/url") ? {status: "ready", url} : doc);
+  const result = await fixture.run({action:"batchResolve", activityId:"11", referenceId:"7", kind:"slides", previewOnly:true});
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.previewOnly, true);
+  assert.equal(result.url, url);
+  assert.deepEqual(fixture.calls.map(call => call.pathname), ["/api/activities/11", "/api/uploads/reference/document/7/url"]);
+});
 test("录播按画面选择并在下载前重新核对授权", async () => {
   assert.equal((await resolve(lesson)).url, "https://media.example/slides.mp4");
   assert.equal((await resolve(lesson, { camera: "INSTRUCTOR" })).url, "https://media.example/teacher.mp4");
